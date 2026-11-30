@@ -1,39 +1,39 @@
 {
 	"lists": {
-		"guizheng_common": [
+		"Czhyhane_furi": [
 			{
+				"cal": "Xnidnisie_solar",
+				"d": 1.0,
+				"id": "furi",
+				"mid": "m6"
+			}
+		],
+		"Gvedno_common": [
+			{
+				"cal": "Xnidnisie_solar",
+				"d": 1.0,
 				"id": "xinnian",
-				"cal": "xinzheng_solar",
-				"mid": "m1",
-				"d": 1
+				"mid": "m1"
 			},
 			{
+				"cal": "Xnidnisie_lunar",
+				"d": 15.0,
 				"id": "shuinian",
-				"cal": "xinzheng_lunar",
-				"mid": "m4",
-				"d": 15
+				"mid": "m4"
 			},
 			{
+				"cal": "Xnidnisie_solar",
+				"d": 15.0,
 				"id": "qiuyujie",
-				"cal": "xinzheng_solar",
-				"mid": "m8",
-				"d": 15
+				"mid": "m8"
 			}
 		],
-		"furi_south": [
+		"Hihay_Genesza_furi": [
 			{
+				"cal": "Xnidnisie_lunar",
+				"d": 1.0,
 				"id": "furi",
-				"cal": "xinzheng_solar",
-				"mid": "m6",
-				"d": 1
-			}
-		],
-		"furi_west_north": [
-			{
-				"id": "furi",
-				"cal": "xinzheng_lunar",
-				"mid": "m6",
-				"d": 1
+				"mid": "m6"
 			}
 		]
 	}

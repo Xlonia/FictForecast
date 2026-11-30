@@ -1,8 +1,10 @@
 {
 	"alti": 137.0,
 	"anchor": "latlong",
-	"calendar": "xnidnisia",
+	"calendar": "Xnidnisie",
+	"calendar_alt": "",
 	"effects": {},
+	"festivals": [],
 	"lati": 34.61,
 	"long": 114.04,
 	"map_x": 0.0,

@@ -386,3 +386,9 @@ ui:
   已保存 Worlds/%s.factions.json 与本地化: Saved Worlds/%s.factions.json and localization
   下发失败：势力不存在: Apply failed: faction not found
   已把「%s」的历法与节日分配下发到 %d 座成员城市: Applied calendar & festival assignments of '%s' to %d member cities
+  先选中要重命名的实体: Select an entity to rename first
+  新 id 为空或与原 id 相同: New id is empty or same as the old one
+  重命名失败（%d）——新 id 是否与现有实体冲突？: Rename failed (%d) — does the new id clash with an existing entity?
+  已重命名 %s → %s（引用同步完成）: Renamed %s → %s (references synced)
+  ✎ 重命名: ✎ Rename
+  节日标注在日期后: Mark festivals after the date

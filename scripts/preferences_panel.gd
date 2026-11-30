@@ -15,6 +15,7 @@ var prefs: Dictionary = {}  # 主界面传入的偏好字典（引用）
 @onready var sub_pick: OptionButton = $Panel/Column/SubRow/SubPick
 @onready var date_fmt_edit: LineEdit = $Panel/Column/DateFmtRow/DateFmtEdit
 @onready var date_fmt_preview: Label = $Panel/Column/DateFmtPreview
+@onready var fest_clock_check: CheckBox = $Panel/Column/FestClockRow/FestClockCheck
 @onready var opacity_slider: HSlider = $Panel/Column/OpacityRow/OpacitySlider
 @onready var opacity_value: Label = $Panel/Column/OpacityRow/OpacityValue
 @onready var close_btn: Button = $Panel/Column/Buttons/CloseBtn
@@ -27,6 +28,7 @@ func _ready() -> void:
 	lang_pick.item_selected.connect(_on_lang_picked)
 	sub_pick.item_selected.connect(_on_sub_picked)
 	date_fmt_edit.text_changed.connect(_on_date_fmt_changed)
+	fest_clock_check.toggled.connect(_on_fest_clock_toggled)
 	opacity_slider.value_changed.connect(_on_opacity_changed)
 
 
@@ -61,6 +63,7 @@ func _sync() -> void:
 
 	date_fmt_edit.text = str(prefs.get("date_format", SettingsStore.DEFAULT_DATE_FORMAT))
 	_show_date_preview()
+	fest_clock_check.set_pressed_no_signal(bool(prefs.get("festival_in_clock", true)))
 
 	opacity_slider.set_value_no_signal(float(prefs.get("panel_opacity", 0.9)))
 	_show_opacity()
@@ -147,6 +150,12 @@ func _on_opacity_changed(v: float) -> void:
 
 
 ## 日期格式（批C 前置批复）：改模板即时刷新预览；主界面收到信号后重画时钟。
+## 节日是否标注在日期后（批复：由用户决定；控制时钟后缀）。
+func _on_fest_clock_toggled(pressed: bool) -> void:
+	prefs["festival_in_clock"] = pressed
+	preference_changed.emit("festival_in_clock")
+
+
 func _on_date_fmt_changed(text: String) -> void:
 	prefs["date_format"] = text
 	_show_date_preview()

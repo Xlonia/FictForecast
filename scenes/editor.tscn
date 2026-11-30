@@ -53,6 +53,10 @@ placeholder_text = "新世界ID"
 layout_mode = 2
 text = "创建世界"
 
+[node name="WorldRenameBtn" type="Button" parent="Root/Column/Tabs/WorldTab/Top"]
+layout_mode = 2
+text = "✎ 重命名"
+
 [node name="Form" type="VBoxContainer" parent="Root/Column/Tabs/WorldTab"]
 layout_mode = 2
 theme_override_constants/separation = 8
@@ -231,6 +235,10 @@ text = "导出城市…"
 tooltip_text = "把选定内容打包为单个 .ffw 内容包（内部目录与 data/ 同构）：放进 data/ffmods/ 即生效——同键覆盖、按文件名定优先级，语言文件只带相关键（补丁语义）"
 layout_mode = 2
 text = "导出 .ffw…"
+
+[node name="CityRenameBtn" type="Button" parent="Root/Column/Tabs/CityTab/Top"]
+layout_mode = 2
+text = "✎ 重命名"
 
 [node name="FfwImportBtn" type="Button" parent="Root/Column/Tabs/CityTab/Top"]
 tooltip_text = "把 .ffw 内容包拷进 data/ffmods/（主界面「重新加载气候数据」后生效）"
@@ -441,6 +449,10 @@ text = "＋ 新历法"
 layout_mode = 2
 text = "✕ 删除"
 
+[node name="CalRenameBtn" type="Button" parent="Root/Column/Tabs/CalTab/CalTop"]
+layout_mode = 2
+text = "✎ 重命名"
+
 [node name="CalScroll" type="ScrollContainer" parent="Root/Column/Tabs/CalTab"]
 layout_mode = 2
 size_flags_vertical = 3
@@ -610,6 +622,10 @@ text = "＋ 新列表"
 layout_mode = 2
 text = "✕ 删除列表"
 
+[node name="FestRenameBtn" type="Button" parent="Root/Column/Tabs/FestTab/FestTop"]
+layout_mode = 2
+text = "✎ 重命名"
+
 [node name="FestScroll" type="ScrollContainer" parent="Root/Column/Tabs/FestTab"]
 layout_mode = 2
 size_flags_vertical = 3
@@ -678,6 +694,10 @@ text = "＋ 新势力"
 [node name="FacDelBtn" type="Button" parent="Root/Column/Tabs/FacTab/FacTop"]
 layout_mode = 2
 text = "✕ 删除势力"
+
+[node name="FacRenameBtn" type="Button" parent="Root/Column/Tabs/FacTab/FacTop"]
+layout_mode = 2
+text = "✎ 重命名"
 
 [node name="FacScroll" type="ScrollContainer" parent="Root/Column/Tabs/FacTab"]
 layout_mode = 2

@@ -138,6 +138,11 @@ var _form_syncing := false          # 表单回填期间屏蔽控件回写
 @onready var fac_fest_boxes: VBoxContainer = $Root/Column/Tabs/FacTab/FacScroll/FacForm/FacFestSection/Boxes
 @onready var fac_city_boxes: VBoxContainer = $Root/Column/Tabs/FacTab/FacScroll/FacForm/FacCitiesSection/Boxes
 @onready var fac_apply_btn: Button = $Root/Column/Tabs/FacTab/FacScroll/FacForm/FacApplyBtn
+@onready var world_rename_btn: Button = $Root/Column/Tabs/WorldTab/Top/WorldRenameBtn
+@onready var city_rename_btn: Button = $Root/Column/Tabs/CityTab/Top/CityRenameBtn
+@onready var cal_rename_btn: Button = $Root/Column/Tabs/CalTab/CalTop/CalRenameBtn
+@onready var fest_rename_btn: Button = $Root/Column/Tabs/FestTab/FestTop/FestRenameBtn
+@onready var fac_rename_btn: Button = $Root/Column/Tabs/FacTab/FacTop/FacRenameBtn
 
 # —— 地图页：参考图 + 投影 + 经纬范围（挂在当前世界文档上）；城市定点（点击即存）——
 @onready var map_world_pick: OptionButton = $Root/Column/Tabs/MapTab/MapTop/MapWorldPick
@@ -162,6 +167,10 @@ var _map_tex_path := ""      # 已加载的参考图路径（路径没变就不�
 var _map_import_copy := true # 导入参考图时复制到工程 Maps/<世界>/（软件偏好，分享包友好）
 var _lock_owned := false     # 单实例锁归本进程持有（退出时释放）
 var _lock_dialog: AcceptDialog
+var _rename_dialog: AcceptDialog   # 重命名（引用同步，批D 批复）
+var _rename_edit: LineEdit
+var _rename_kind := ""       # world | city | calendar | felist | faction
+var _rename_old := ""
 var _map_cities := {}        # 当前世界下的城市：id → 磁盘数据（_refresh_map_cities 时刷新）
 var _map_syncing := false    # 控件回填期间屏蔽 value_changed 回写
 var _map_dialog: FileDialog
@@ -465,6 +474,15 @@ func _connect_signals() -> void:
 	map_view.mouse_exited.connect(func() -> void:
 		_map_hover_in = false
 		_update_map_readout())
+
+	# —— 重命名（引用同步）——
+	world_rename_btn.pressed.connect(func() -> void: _open_rename("world", current_world_id))
+	city_rename_btn.pressed.connect(func() -> void: _open_rename("city", current_city_id))
+	cal_rename_btn.pressed.connect(func() -> void:
+		var e := _cal_entry()
+		_open_rename("calendar", str(e.get("id", ""))))
+	fest_rename_btn.pressed.connect(func() -> void: _open_rename("felist", fest_list_id))
+	fac_rename_btn.pressed.connect(func() -> void: _open_rename("faction", fac_faction_id))
 
 	# —— 底部按钮与退出 ——
 	save_btn.pressed.connect(_on_save)
@@ -857,6 +875,11 @@ func _select_world(id: String) -> void:
 	_rebuild_date_rows()
 	_form_syncing = was
 	_sync_map_controls()
+	# 历法页与世界页共用同一份文档：世界切换（含 _ready 首次选择）必须重建历法页——
+	# 否则条目下拉停在「世界未加载」时的空态（用户实测：历法页下拉为空）
+	cal_entry_idx = -1
+	_rebuild_cal_entry_pick()
+	_rebuild_cal_form()
 
 
 func _on_world_picked(index: int) -> void:
@@ -3812,3 +3835,70 @@ func _save_fac_tab() -> void:
 	_refresh_fac_worlds()
 	_select_fac_world(wid)
 	_set_status(UiText.f("已保存 Worlds/%s.factions.json 与本地化", [wid]))
+
+
+# ———————— 重命名（批D 批复：改 id 时所有引用者同步）——————
+
+func _open_rename(kind: String, old_id: String) -> void:
+	if old_id.is_empty():
+		_set_status(UiText.t("先选中要重命名的实体"))
+		return
+	_rename_kind = kind
+	_rename_old = old_id
+	_rename_edit.text = old_id
+	_rename_dialog.popup_centered()
+
+
+## 重命名前先把所有脏文档落盘（引用同步以磁盘状态为准，避免草稿回滚改名）；
+## 相关草稿键随后作废，强制下次从磁盘读新状态。
+func _on_rename_confirmed() -> void:
+	var new_id := _rename_edit.text.strip_edges()
+	if new_id.is_empty() or new_id == _rename_old:
+		_set_status(UiText.t("新 id 为空或与原 id 相同"))
+		return
+	_save_all()
+	var err: Error
+	match _rename_kind:
+		"world":
+			err = SettingsStore.rename_world(_rename_old, new_id)
+		"city":
+			err = SettingsStore.rename_city(_rename_old, new_id)
+		"calendar":
+			err = SettingsStore.rename_calendar(current_world_id, _rename_old, new_id)
+		"felist":
+			err = SettingsStore.rename_festival_list(fest_world_id, _rename_old, new_id)
+		"faction":
+			err = SettingsStore.rename_faction(fac_world_id, _rename_old, new_id)
+		_:
+			err = ERR_INVALID_PARAMETER
+	if err != OK:
+		_set_status(UiText.f("重命名失败（%d）——新 id 是否与现有实体冲突？", [err]))
+		return
+	# 旧文档键的草稿与暂存全部作废：磁盘上的新状态才是事实
+	var stale: Array = []
+	match _rename_kind:
+		"world":
+			stale = ["world:" + _rename_old, "phen:" + _rename_old, "fest:" + _rename_old, "fac:" + _rename_old]
+			for cid in SettingsStore.list_city_ids():
+				if str(SettingsStore.load_city(cid).get("world", "")) == new_id:
+					stale.append("city:" + cid)
+		"city":
+			stale = ["city:" + _rename_old]
+		"calendar":
+			stale = ["world:" + current_world_id]
+		"felist":
+			stale = ["fest:" + fest_world_id]
+		"faction":
+			stale = ["fac:" + fac_world_id]
+	for k in stale:
+		_stash.erase(str(k))
+		_remove_draft(str(k))
+	_refresh_worlds()
+	_select_world(current_world_id)
+	_refresh_cities()
+	_select_city(current_city_id)
+	_select_fest_world(fest_world_id)
+	_select_fac_world(fac_world_id)
+	_refresh_phen_worlds()
+	_select_phen_world(phen_world_id)
+	_set_status(UiText.f("已重命名 %s → %s（引用同步完成）", [_rename_old, new_id]))

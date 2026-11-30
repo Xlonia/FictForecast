@@ -140,6 +140,7 @@ var _cal_rules_alt := {}
 var _cal_alt_id := ""
 var _cal_alt_days := 0
 var _cal_days_main := 0  # 主历（公历条目）的锚定天数——副历法公历条目显示时扣回
+var _cal_main_id := ""   # 主历 id（日历面板节日下标绑定用）
 
 var prefs: Dictionary = {}            # 软件偏好（SettingsStore.PREFS_DEFAULTS 骨架）
 var _prefs_save_timer: Timer          # 偏好改动防抖写盘
@@ -280,6 +281,7 @@ func _time_context() -> Dictionary:
 
 
 func _adopt_time_ctx(ctx: Dictionary) -> void:
+	_cal_main_id = str(ctx["cal_id"])
 	_cal_rules = ctx["rules"]
 	_cal_rules_alt = ctx["alt_rules"]
 	_cal_alt_id = str(ctx["alt_id"])
@@ -350,6 +352,10 @@ func _update_clock() -> void:
 	var alt := _alt_date_text()
 	if not alt.is_empty():
 		line += "　／　" + alt
+	if bool(prefs.get("festival_in_clock", true)):
+		var fests := _today_festival_names()
+		if not fests.is_empty():
+			line += "　" + "、".join(PackedStringArray(fests))
 	clock_label.text = line + "  " + ("%02d:%02d:%02d" % [dt.hour, dt.minute, dt.second])
 
 
@@ -375,6 +381,37 @@ func _climate_month_ordinal() -> int:
 		return int(sim_date.get("month", 1))
 	var col := CalendarRules.climate_column(_cal_rules, str(sim_date.get("id", "")))
 	return col if col > 0 else int(sim_date.get("mi", 1))
+
+
+## 今日节日名（主/副历轨道各比对一次；节日只对城市实际挂有的历法生效）。
+func _today_festival_names() -> Array:
+	var out: Array = []
+	if climate == null:
+		return out
+	var cd := SettingsStore.load_city(climate.city_name)
+	var ulang := str(prefs.get("ui_lang", "zh"))
+	out.append_array(SettingsStore.festival_names_for_track(cd, _cal_main_id, sim_date, ulang))
+	if not _cal_rules_alt.is_empty():
+		var adn := CalendarRules.day_from_unix(_cal_rules_alt, int(sim_unix))
+		var add := CalendarRules.day_to_date(_cal_rules_alt, adn)
+		out.append_array(SettingsStore.festival_names_for_track(cd, _cal_alt_id,
+				{"id": str(add.id), "d": int(add.d)}, ulang))
+	return out
+
+
+## 日历面板的节日下标来源（批复：翻月即推算）——按面板所示历法轨道过滤。
+func _festival_marks_for(cal_id: String, year: int, entry_id: String) -> Dictionary:
+	var out := {}
+	if climate == null:
+		return out
+	var cd := SettingsStore.load_city(climate.city_name)
+	var ulang := str(prefs.get("ui_lang", "zh"))
+	for e in SettingsStore.festivals_for_city(cd):
+		if str(e["cal"]) != cal_id or str(e["mid"]) != entry_id:
+			continue
+		var n := SettingsStore.loc_text("festivals", str(e["id"]), ulang)
+		out[int(e["d"])] = n if not n.is_empty() else str(e["id"])
+	return out
 
 
 ## 月份显示名：Localization months.<id>（沿同类回退链）→ 插入月用 id → 基准月 “N 月”。
@@ -572,14 +609,7 @@ func _update_status() -> void:
 	if str(ctx["alt_id"]) != "":
 		cal_shown += "／" + str(ctx["alt_id"])  # 副历法（批B 双历）
 	# 今日节日（批C：主/副历轨道各比对一次；节日只对城市实际挂有的历法生效）
-	var fest_names: Array = []
-	var ulang := str(prefs.get("ui_lang", "zh"))
-	fest_names.append_array(SettingsStore.festival_names_for_track(cd, str(ctx["cal_id"]), sim_date, ulang))
-	if not _cal_rules_alt.is_empty():
-		var adn := CalendarRules.day_from_unix(_cal_rules_alt, int(sim_unix))
-		var add := CalendarRules.day_to_date(_cal_rules_alt, adn)
-		fest_names.append_array(SettingsStore.festival_names_for_track(cd, str(_cal_alt_id),
-				{"id": str(add.id), "d": int(add.d)}, ulang))
+	var fest_names: Array = _today_festival_names()
 	var fest := ""
 	if not fest_names.is_empty():
 		fest = "　·　" + UiText.f("今日节日：%s", ["、".join(PackedStringArray(fest_names))])
@@ -708,6 +738,7 @@ func _on_main_menu(id: int) -> void:
 			_update_clock()
 		ID_CALENDAR:
 			calendar_panel.ui_lang = str(prefs.get("ui_lang", "zh"))
+			calendar_panel.mark_provider = _festival_marks_for.bind(_cal_main_id)
 			if _cal_rules.is_empty():
 				calendar_panel.open(sim_date.duplicate())
 			else:
@@ -876,6 +907,9 @@ func _on_preference_changed(key: String) -> void:
 			_save_prefs()
 		"date_format":
 			_update_clock()  # 模板即时生效；不用写盘（偏好写盘由统一防抖处理）
+		"festival_in_clock":
+			_update_clock()
+			_update_status()
 		"panel_opacity":
 			_apply_panel_opacity()
 			_prefs_save_timer.start()

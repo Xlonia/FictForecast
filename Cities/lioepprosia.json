@@ -1,8 +1,12 @@
 {
 	"alti": 48.0,
 	"anchor": "map",
-	"calendar": "xinzheng_solar",
+	"calendar": "Xnidnisie_solar",
+	"calendar_alt": "Xnidnisie_lunar",
 	"effects": {},
+	"festivals": [
+		"Gvedno_common"
+	],
 	"lati": 31.58,
 	"long": 121.95,
 	"map_x": 0.7437,
@@ -10,9 +14,5 @@
 	"times": "hmt",
 	"timez": 420.0,
 	"wallpaper": {},
-	"world": "Novera",
-	"calendar_alt": "xinzheng_lunar",
-	"festivals": [
-		"guizheng_common"
-	]
+	"world": "Novera"
 }

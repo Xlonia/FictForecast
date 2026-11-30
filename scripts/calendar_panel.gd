@@ -9,6 +9,7 @@ signal date_picked(year: int, month: int, day: int, entry_id: String)
 signal now_requested
 
 var ui_lang := "zh"    # 月份名（Localization months.<id>）跟随界面语言，主界面打开前塞进来
+var mark_provider: Callable = Callable()  # (year, entry_id) -> {日: 节日名}；主界面绑定历法轨道
 var _rules := {}       # 归一化历法规则；空 = 公历模式
 var _year := 2026
 var _month := 1
@@ -157,10 +158,12 @@ func _rebuild() -> void:
 		pad.custom_minimum_size = Vector2(44, 30)
 		day_grid.add_child(pad)
 	var days: int = WeatherEngine._days_in_month(_year, _month)
+	var marks := _day_marks(str(_month))
 	for d in range(1, days + 1):
 		var btn := _day_button(d,
 				int(_current.get("year", 0)) == _year and int(_current.get("month", 0)) == _month
-				and int(_current.get("day", 0)) == d)
+				and int(_current.get("day", 0)) == d,
+				str(marks.get(d, "")))
 		var day := d
 		btn.pressed.connect(func() -> void:
 			date_picked.emit(_year, _month, day, "")
@@ -187,10 +190,12 @@ func _rebuild_rules() -> void:
 		day_grid.add_child(pad)
 	var days: int = int(entry.days)
 	var cur_id := str(_current.get("id", ""))
+	var marks := _day_marks(cur_id if not cur_id.is_empty() else str(entry.id))
 	for d in range(1, days + 1):
 		var btn := _day_button(d,
 				int(_current.get("year", 0)) == _year and cur_id == str(entry.id)
-				and int(_current.get("day", 0)) == d)
+				and int(_current.get("day", 0)) == d,
+				str(marks.get(d, "")))
 		var day := d
 		var eid := str(entry.id)
 		var mi := int(entry.mi)
@@ -203,10 +208,21 @@ func _rebuild_rules() -> void:
 		day_grid.add_child(btn)
 
 
-func _day_button(d: int, is_current: bool) -> Button:
+func _day_button(d: int, is_current: bool, fest_mark := "") -> Button:
 	var btn := Button.new()
-	btn.text = str(d)
-	btn.custom_minimum_size = Vector2(44, 30)
+	btn.text = str(d) if fest_mark.is_empty() else "%d
+%s" % [d, fest_mark]
+	btn.custom_minimum_size = Vector2(44, 46 if not fest_mark.is_empty() else 30)
 	if is_current:
 		btn.add_theme_color_override("font_color", Color(1.0, 0.72, 0.3))
+	elif not fest_mark.is_empty():
+		btn.add_theme_color_override("font_color", Color(0.55, 0.85, 0.95))
 	return btn
+
+
+## 当月节日下标：mark_provider(year, entry_id) 由主界面绑定（按历法轨道过滤，批复：翻月即推算）。
+func _day_marks(entry_id: String) -> Dictionary:
+	if not mark_provider.is_valid():
+		return {}
+	var v: Variant = mark_provider.call(_year, entry_id)
+	return v if typeof(v) == TYPE_DICTIONARY else {}

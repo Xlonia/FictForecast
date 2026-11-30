@@ -118,6 +118,7 @@ const PREFS_DEFAULTS := {
 	"map_import_copy": true,  # 导入参考图时复制到工程 Maps/<世界>/（世界文件夹整体拷走即可分享）
 	"panel_opacity": 0.9,     # 界面背景不透明度 0..1（1 = 完全不透明）
 	"date_format": DEFAULT_DATE_FORMAT,  # 日期格式模板（批C 前置批复：偏好设置可改）
+	"festival_in_clock": true,  # 节日标注在日期后（批D 批复：由用户决定）
 }
 
 const ANCHOR_LATLONG := "latlong"  # 经纬度为准：图上位置随地图配置移动
@@ -810,3 +811,207 @@ static func _writable(v: Variant) -> Variant:
 	if typeof(v) == TYPE_DICTIONARY or typeof(v) == TYPE_ARRAY:
 		return v.duplicate(true)
 	return v
+
+
+# ———————— 重命名（批D 批复：引用同步——改 id 时所有引用者一起改）——————
+## 引用边：世界 ← 城市 world / Maps 目录 / 附属文件名；城市 ← Climate 文件名 / 势力成员 /
+## 偏好（default_city/last_city）；历法 ← 城市 calendar/calendar_alt / 势力 / 节日条目 cal；
+## 节日列表 ← 城市 festivals / 势力 festivals；势力 ← （未来的城市 faction 字段，前瞻兼容）。
+## 显示名键（worlds/cities/festivals/factions 组）随 id 一并改名。
+
+static func _rename_loc_key(group: String, old_id: String, new_id: String) -> void:
+	for lang in list_languages():
+		var res := load_localization_file(loc_path(lang))
+		var entries: Dictionary = res.data.get(group, {})
+		if typeof(entries) != TYPE_DICTIONARY or not entries.has(old_id):
+			continue
+		entries[new_id] = entries[old_id]
+		entries.erase(old_id)
+		res.data[group] = entries
+		save_localization_file(loc_path(lang), res.data)
+	invalidate_localization_cache()
+
+
+static func rename_world(old_id: String, new_id: String) -> Error:
+	if new_id.is_empty() or old_id == new_id:
+		return ERR_INVALID_PARAMETER
+	var ids := list_world_ids()
+	if not ids.has(old_id):
+		return ERR_DOES_NOT_EXIST
+	if ids.has(new_id):
+		return ERR_ALREADY_EXISTS
+	var dir := DirAccess.open(worlds_dir())
+	for suffix in [".json", ".phenomena.json", ".festivals.json", ".factions.json"]:
+		var src := worlds_dir().path_join(old_id + suffix)
+		if FileAccess.file_exists(src):
+			var err := dir.rename(old_id + suffix, new_id + suffix)
+			if err != OK:
+				return err
+	var maps_old := maps_dir().path_join(old_id)
+	if DirAccess.dir_exists_absolute(maps_old):
+		var merr := DirAccess.rename_absolute(SettingsStore.os_path(maps_old),
+				SettingsStore.os_path(maps_dir().path_join(new_id)))
+		if merr != OK:
+			return merr
+	for cid in list_city_ids():
+		var cd := load_city(cid)
+		if str(cd.get("world", "")) == old_id:
+			cd["world"] = new_id
+			save_city(cid, cd)
+	_rename_loc_key("worlds", old_id, new_id)
+	return OK
+
+
+static func rename_city(old_id: String, new_id: String) -> Error:
+	if new_id.is_empty() or old_id == new_id:
+		return ERR_INVALID_PARAMETER
+	if not list_city_ids().has(old_id):
+		return ERR_DOES_NOT_EXIST
+	if list_city_ids().has(new_id):
+		return ERR_ALREADY_EXISTS
+	var csv_err := DirAccess.open(climate_dir()).rename(old_id + ".csv", new_id + ".csv")
+	if csv_err != OK:
+		return csv_err
+	# 旧 .import 桩随源文件作废（importer=keep 不参与导入管线）
+	DirAccess.remove_absolute(climate_dir().path_join(old_id + ".csv.import"))
+	var json_err := DirAccess.open(cities_dir()).rename(old_id + ".json", new_id + ".json")
+	if json_err != OK:
+		return json_err
+	for wid in list_world_ids():
+		var fdata := load_world_factions(wid)
+		var changed := false
+		for fid in fdata.get("factions", {}).keys():
+			var f: Dictionary = fdata["factions"][fid]
+			var cities: Array = f.get("cities", [])
+			if cities.has(old_id):
+				cities[cities.find(old_id)] = new_id  # 保序替换
+				f["cities"] = cities
+				changed = true
+		if changed:
+			save_world_factions(wid, fdata)
+	var prefs := load_preferences()
+	var touched := false
+	if str(prefs.get("default_city", "")) == old_id:
+		prefs["default_city"] = new_id
+		touched = true
+	if str(prefs.get("last_city", "")) == old_id:
+		prefs["last_city"] = new_id
+		touched = true
+	if touched:
+		save_preferences(prefs)
+	_rename_loc_key("cities", old_id, new_id)
+	return OK
+
+
+static func rename_calendar(world_id: String, old_id: String, new_id: String) -> Error:
+	if new_id.is_empty() or old_id == new_id:
+		return ERR_INVALID_PARAMETER
+	var w := load_world(world_id)
+	if w.is_empty():
+		return ERR_DOES_NOT_EXIST
+	var ids: Array = []
+	for bd in w.get("base_dates", []):
+		ids.append(str(bd.get("id", "")))
+	if not ids.has(old_id):
+		return ERR_DOES_NOT_EXIST
+	if ids.has(new_id):
+		return ERR_ALREADY_EXISTS
+	for bd in w.get("base_dates", []):
+		if str(bd.get("id", "")) == old_id:
+			bd["id"] = new_id
+	save_world(world_id, w)
+	for cid in list_city_ids():
+		var cd := load_city(cid)
+		if str(cd.get("world", "")) != world_id:
+			continue
+		var changed := false
+		if str(cd.get("calendar", "")) == old_id:
+			cd["calendar"] = new_id
+			changed = true
+		if str(cd.get("calendar_alt", "")) == old_id:
+			cd["calendar_alt"] = new_id
+			changed = true
+		if changed:
+			save_city(cid, cd)
+	var fdata := load_world_factions(world_id)
+	var fchanged := false
+	for fid in fdata.get("factions", {}).keys():
+		var f: Dictionary = fdata["factions"][fid]
+		if str(f.get("calendar", "")) == old_id:
+			f["calendar"] = new_id
+			fchanged = true
+		if str(f.get("calendar_alt", "")) == old_id:
+			f["calendar_alt"] = new_id
+			fchanged = true
+	if fchanged:
+		save_world_factions(world_id, fdata)
+	var fest := load_world_festivals(world_id)
+	var echanged := false
+	for lid in fest.get("lists", {}).keys():
+		var entries: Array = fest["lists"][lid]
+		for e in entries:
+			if str(e.get("cal", "")) == old_id:
+				e["cal"] = new_id
+				echanged = true
+	if echanged:
+		save_world_festivals(world_id, fest)
+	return OK
+
+
+static func rename_festival_list(world_id: String, old_id: String, new_id: String) -> Error:
+	if new_id.is_empty() or old_id == new_id:
+		return ERR_INVALID_PARAMETER
+	var fest := load_world_festivals(world_id)
+	var lists: Dictionary = fest.get("lists", {})
+	if not lists.has(old_id):
+		return ERR_DOES_NOT_EXIST
+	if lists.has(new_id):
+		return ERR_ALREADY_EXISTS
+	lists[new_id] = lists[old_id]
+	lists.erase(old_id)
+	fest["lists"] = lists
+	save_world_festivals(world_id, fest)
+	for cid in list_city_ids():
+		var cd := load_city(cid)
+		if str(cd.get("world", "")) != world_id:
+			continue
+		var arr: Array = cd.get("festivals", [])
+		if arr.has(old_id):
+			arr[arr.find(old_id)] = new_id
+			cd["festivals"] = arr
+			save_city(cid, cd)
+	var fdata := load_world_factions(world_id)
+	var fchanged := false
+	for fid in fdata.get("factions", {}).keys():
+		var f: Dictionary = fdata["factions"][fid]
+		var arr: Array = f.get("festivals", [])
+		if arr.has(old_id):
+			arr[arr.find(old_id)] = new_id
+			f["festivals"] = arr
+			fchanged = true
+	if fchanged:
+		save_world_factions(world_id, fdata)
+	return OK
+
+
+static func rename_faction(world_id: String, old_id: String, new_id: String) -> Error:
+	if new_id.is_empty() or old_id == new_id:
+		return ERR_INVALID_PARAMETER
+	var fdata := load_world_factions(world_id)
+	var factions: Dictionary = fdata.get("factions", {})
+	if not factions.has(old_id):
+		return ERR_DOES_NOT_EXIST
+	if factions.has(new_id):
+		return ERR_ALREADY_EXISTS
+	factions[new_id] = factions[old_id]
+	factions.erase(old_id)
+	fdata["factions"] = factions
+	save_world_factions(world_id, fdata)
+	# 前瞻兼容：城市侧 faction 字段（未来势力实体下发的覆盖标记）一并同步
+	for cid in list_city_ids():
+		var cd := load_city(cid)
+		if str(cd.get("world", "")) == world_id and str(cd.get("faction", "")) == old_id:
+			cd["faction"] = new_id
+			save_city(cid, cd)
+	_rename_loc_key("factions", old_id, new_id)
+	return OK

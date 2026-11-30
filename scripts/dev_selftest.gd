@@ -488,6 +488,8 @@ func _init() -> void:
 	_run_fest_section()
 	# —— 25. 批D 前置：势力（模板/下发/成员与世界过滤）——
 	_run_faction_section()
+	# —— 26. 批D：重命名（引用同步——世界/城市/历法/节日列表/势力）——
+	_run_rename_section()
 	_finish()
 
 
@@ -980,4 +982,92 @@ func _run_faction_section() -> void:
 	DirAccess.remove_absolute(root.path_join("Worlds"))
 	DirAccess.remove_absolute(root.path_join("Cities"))
 	DirAccess.remove_absolute(root.path_join("Climate"))
+	DirAccess.remove_absolute(root)
+
+
+## 26. 重命名引用同步（临时数据根，用后即删）：五类实体的引用者一起改；冲突与未知拒绝。
+func _run_rename_section() -> void:
+	var root := "user://ff_selftest_rename"
+	OS.set_environment("FF_DATA_DIR", ProjectSettings.globalize_path(root))
+	DirAccess.make_dir_recursive_absolute(SettingsStore.worlds_dir())
+	DirAccess.make_dir_recursive_absolute(SettingsStore.cities_dir())
+	DirAccess.make_dir_recursive_absolute(SettingsStore.climate_dir())
+	DirAccess.make_dir_recursive_absolute(SettingsStore.loc_dir())
+	SettingsStore.save_world("rw", {"seed": 1, "base_times": [], "base_dates": [
+		{"id": "a1", "offset_days": 0}, {"id": "a2", "offset_days": 0}]})
+	var fest := {"lists": {"L1": [{"id": "f1", "cal": "a1", "mid": "m1", "d": 1}]}}
+	SettingsStore.save_world_festivals("rw", fest)
+	SettingsStore.save_world_factions("rw", {"factions": {"fx": {"cities": ["c1"],
+			"calendar": "a1", "calendar_alt": "", "festivals": ["L1"]}}})
+	SettingsStore.save_localization_file(SettingsStore.loc_path("zh"), {
+		"cities": {"c1": "城一"}, "worlds": {"rw": "测试世界"},
+		"factions": {"fx": "某势力"}, "festivals": {"f1": "某节"}, "months": {}})
+	for cid in ["c1", "c2"]:
+		var cf := FileAccess.open(SettingsStore.climate_dir().path_join(cid + ".csv"), FileAccess.WRITE)
+		cf.store_string("tmean,10,10,10,10,10,10,10,10,10,10,10,10
+")
+		cf.close()
+		SettingsStore.save_city(cid, {"world": "rw", "calendar": "a1" if cid == "c1" else "",
+				"calendar_alt": "", "festivals": ["L1"]})
+	var prefs := SettingsStore.load_preferences()
+	prefs["default_city"] = "c1"
+	SettingsStore.save_preferences(prefs)
+	# 错误路径
+	_check(SettingsStore.rename_calendar("rw", "a1", "a2") == ERR_ALREADY_EXISTS, "历法重命名撞现有 id 拒绝")
+	_check(SettingsStore.rename_calendar("rw", "zz", "a9") == ERR_DOES_NOT_EXIST, "未知历法重命名拒绝")
+	# 历法重命名：世界条目 + 城市（仅引用者）+ 势力 + 节日条目 cal
+	_check(SettingsStore.rename_calendar("rw", "a1", "a1x") == OK, "历法 a1 → a1x")
+	var w := SettingsStore.load_world("rw")
+	var ids: Array = []
+	for bd in w.get("base_dates", []):
+		ids.append(str(bd.get("id", "")))
+	_check(ids == ["a1x", "a2"], "世界条目 id 已改")
+	var c1 := SettingsStore.load_city("c1")
+	_check(str(c1.get("calendar", "")) == "a1x", "引用城市 calendar 同步")
+	var c2 := SettingsStore.load_city("c2")
+	_check(str(c2.get("calendar", "")) == "", "未引用城市不受影响")
+	var fac := SettingsStore.load_world_factions("rw")
+	_check(str(fac["factions"]["fx"]["calendar"]) == "a1x", "势力 calendar 同步")
+	var fest2 := SettingsStore.load_world_festivals("rw")
+	_check(str(fest2["lists"]["L1"][0]["cal"]) == "a1x", "节日条目 cal 同步")
+	# 节日列表重命名：城市 + 势力 festivals 数组
+	_check(SettingsStore.rename_festival_list("rw", "L1", "L2") == OK, "节日列表 L1 → L2")
+	_check((SettingsStore.load_city("c2").get("festivals", []) as Array) == ["L2"], "城市 festivals 同步")
+	_check((SettingsStore.load_world_factions("rw")["factions"]["fx"]["festivals"] as Array) == ["L2"],
+			"势力 festivals 同步")
+	# 势力重命名：键 + 本地化键
+	_check(SettingsStore.rename_faction("rw", "fx", "fy") == OK, "势力 fx → fy")
+	_check(SettingsStore.load_world_factions("rw")["factions"].has("fy"), "势力键已改")
+	_check(SettingsStore.load_localization_file(SettingsStore.loc_path("zh")).data.get("factions", {}).has("fy"),
+			"势力本地化键同步")
+	# 城市重命名：csv/json 文件 + 势力成员 + 偏好 + 本地化键
+	_check(SettingsStore.rename_city("c1", "c1r") == OK, "城市 c1 → c1r")
+	_check(FileAccess.file_exists(SettingsStore.climate_dir().path_join("c1r.csv"))
+			and not FileAccess.file_exists(SettingsStore.climate_dir().path_join("c1.csv")),
+			"气候 CSV 文件已改名")
+	_check(SettingsStore.load_localization_file(SettingsStore.loc_path("zh")).data.get("cities", {}).has("c1r"),
+			"城市本地化键同步")
+	_check((SettingsStore.load_world_factions("rw")["factions"]["fy"]["cities"] as Array) == ["c1r"],
+			"势力成员列表同步")
+	_check(str(SettingsStore.load_preferences().get("default_city", "")) == "c1r", "偏好 default_city 同步")
+	# 世界重命名：文件 + 附属文件 + 城市 world 字段 + 本地化键
+	_check(SettingsStore.rename_world("rw", "rw2") == OK, "世界 rw → rw2")
+	_check(FileAccess.file_exists(SettingsStore.worlds_dir().path_join("rw2.json"))
+			and FileAccess.file_exists(SettingsStore.worlds_dir().path_join("rw2.festivals.json"))
+			and FileAccess.file_exists(SettingsStore.worlds_dir().path_join("rw2.factions.json")),
+			"世界与附属文件已改名")
+	_check(str(SettingsStore.load_city("c1r").get("world", "")) == "rw2", "城市 world 引用同步")
+	_check(SettingsStore.load_localization_file(SettingsStore.loc_path("zh")).data.get("worlds", {}).has("rw2"),
+			"世界本地化键同步")
+	# 清理
+	OS.set_environment("FF_DATA_DIR", "")
+	for f in ["rw.json", "rw2.json", "rw2.festivals.json", "rw2.factions.json"]:
+		DirAccess.remove_absolute(root.path_join("Worlds").path_join(f))
+	for f in ["c1r.csv", "c2.csv", "c1r.json", "c2.json"]:
+		var sub := "Climate" if f.ends_with(".csv") else "Cities"
+		DirAccess.remove_absolute(root.path_join(sub).path_join(f))
+	DirAccess.remove_absolute(root.path_join("Worlds"))
+	DirAccess.remove_absolute(root.path_join("Cities"))
+	DirAccess.remove_absolute(root.path_join("Climate"))
+	DirAccess.remove_absolute(root.path_join("Localization"))
 	DirAccess.remove_absolute(root)
