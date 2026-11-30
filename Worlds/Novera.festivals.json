@@ -1,0 +1,40 @@
+{
+	"lists": {
+		"guizheng_common": [
+			{
+				"id": "xinnian",
+				"cal": "xinzheng_solar",
+				"mid": "m1",
+				"d": 1
+			},
+			{
+				"id": "shuinian",
+				"cal": "xinzheng_lunar",
+				"mid": "m4",
+				"d": 15
+			},
+			{
+				"id": "qiuyujie",
+				"cal": "xinzheng_solar",
+				"mid": "m8",
+				"d": 15
+			}
+		],
+		"furi_south": [
+			{
+				"id": "furi",
+				"cal": "xinzheng_solar",
+				"mid": "m6",
+				"d": 1
+			}
+		],
+		"furi_west_north": [
+			{
+				"id": "furi",
+				"cal": "xinzheng_lunar",
+				"mid": "m6",
+				"d": 1
+			}
+		]
+	}
+}

@@ -373,3 +373,16 @@ ui:
   节日条目 —— cal=该世界的历法 id；mid=月份/插入月 id（闰日也可设节）；名称走 festivals.<id>: Festival entries — cal = calendar id of this world; mid = month/insert id (leap days can host festivals); names via festivals.<id>
   ＋ 添加节日: ＋ Add festival
   列表保存在 Worlds/<世界>.festivals.json；城市页可多选分配——同一节日可因地区挂在不同历法（伏日：南桂正阳历6/1、西北桂正阴历6/1），类似中国香港的中英双节日模式。: Lists live in Worlds/<world>.festivals.json; assign multiple per city on the city page — the same festival may bind to different calendars by region (Furi: southern solar 6/1, western/northern lunar 6/1), like Hong Kong's dual holiday pattern.
+  势力: Factions
+  势力 %s: Faction %s
+  势力 id（名称走 factions.<id>）: Faction id (names via factions.<id>)
+  历法基准 / 副历法: Calendar base / secondary
+  节日列表分配（多选；下发时写进成员城市）: Festival list assignment (multi-select; written to member cities on apply)
+  成员城市（多选；只对本世界的城市生效）: Member cities (multi-select; only cities of this world are affected)
+  ⇊ 下发分配到成员城市（城市页仍可单城覆盖）: ⇊ Apply assignments to member cities (city page still allows per-city overrides)
+  ＋ 新势力: ＋ New faction
+  ✕ 删除势力: ✕ Delete faction
+  没有可保存的世界势力: No world factions to save
+  已保存 Worlds/%s.factions.json 与本地化: Saved Worlds/%s.factions.json and localization
+  下发失败：势力不存在: Apply failed: faction not found
+  已把「%s」的历法与节日分配下发到 %d 座成员城市: Applied calendar & festival assignments of '%s' to %d member cities

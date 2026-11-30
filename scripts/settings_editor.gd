@@ -127,6 +127,18 @@ var _form_syncing := false          # 表单回填期间屏蔽控件回写
 @onready var fest_entry_rows: VBoxContainer = $Root/Column/Tabs/FestTab/FestScroll/FestForm/FestEntrySection/Rows
 @onready var fest_entry_add: Button = $Root/Column/Tabs/FestTab/FestScroll/FestForm/FestEntrySection/AddBtn
 
+# —— 势力页（批D 前置：世界持定义、势力持分配模板、城市持覆盖）——
+@onready var fac_world_pick: OptionButton = $Root/Column/Tabs/FacTab/FacTop/FacWorldPick
+@onready var fac_pick: OptionButton = $Root/Column/Tabs/FacTab/FacTop/FacPick
+@onready var fac_add_btn: Button = $Root/Column/Tabs/FacTab/FacTop/FacAddBtn
+@onready var fac_del_btn: Button = $Root/Column/Tabs/FacTab/FacTop/FacDelBtn
+@onready var fac_id_edit: LineEdit = $Root/Column/Tabs/FacTab/FacScroll/FacForm/FacIdRow/FacIdEdit
+@onready var fac_cal_pick: OptionButton = $Root/Column/Tabs/FacTab/FacScroll/FacForm/FacCalRow/FacCalPick
+@onready var fac_alt_pick: OptionButton = $Root/Column/Tabs/FacTab/FacScroll/FacForm/FacCalRow/FacAltPick
+@onready var fac_fest_boxes: VBoxContainer = $Root/Column/Tabs/FacTab/FacScroll/FacForm/FacFestSection/Boxes
+@onready var fac_city_boxes: VBoxContainer = $Root/Column/Tabs/FacTab/FacScroll/FacForm/FacCitiesSection/Boxes
+@onready var fac_apply_btn: Button = $Root/Column/Tabs/FacTab/FacScroll/FacForm/FacApplyBtn
+
 # —— 地图页：参考图 + 投影 + 经纬范围（挂在当前世界文档上）；城市定点（点击即存）——
 @onready var map_world_pick: OptionButton = $Root/Column/Tabs/MapTab/MapTop/MapWorldPick
 @onready var map_city_pick: OptionButton = $Root/Column/Tabs/MapTab/MapTop/MapCityPick
@@ -234,9 +246,13 @@ var phen_data := {}      # Worlds/<id>.phenomena.json 内容
 var fest_world_id := ""  # 节日页当前世界（Worlds/<id>.festivals.json，批C）
 var fest_data := {}      # 节日列表文档 {"lists": {列表id: [条目…]}}
 var fest_list_id := ""   # 节日页当前列表 id
+var fac_world_id := ""   # 势力页当前世界（Worlds/<id>.factions.json，批D 前置）
+var fac_data := {}       # 势力文档 {"factions": {势力id: {cities/calendar/calendar_alt/festivals}}}
+var fac_faction_id := "" # 势力页当前势力 id
 var cal_entry_idx := -1  # 历法页当前 base_dates 下标（与世界页共用 current_world 文档）
 var _cal_syncing := false
 var _fest_syncing := false
+var _fac_syncing := false
 var phen_index := -1
 
 
@@ -289,6 +305,7 @@ func _ready() -> void:
 	_fill_phen_picks()
 	_select_phen_world(world_ids[0] if not world_ids.is_empty() else "")
 	_select_fest_world(world_ids[0] if not world_ids.is_empty() else "")
+	_select_fac_world(world_ids[0] if not world_ids.is_empty() else "")
 	_build_map_tab()
 	_build_dialogs()
 	_connect_signals()
@@ -302,6 +319,8 @@ func _ready() -> void:
 				_select_city(_id(str(key)))
 			"fest":
 				_select_fest_world(_id(str(key)))
+			"fac":
+				_select_fac_world(_id(str(key)))
 			"phen":
 				_select_phen_world(_id(str(key)))
 			"loc":
@@ -382,6 +401,16 @@ func _connect_signals() -> void:
 	fest_list_id_edit.text_changed.connect(_on_fest_list_id_changed)
 	fest_entry_add.pressed.connect(_on_fest_entry_add)
 
+	# —— 势力页 ——
+	fac_world_pick.item_selected.connect(_on_fac_world_picked)
+	fac_pick.item_selected.connect(_on_fac_picked)
+	fac_add_btn.pressed.connect(_on_fac_add)
+	fac_del_btn.pressed.connect(_on_fac_del)
+	fac_id_edit.text_changed.connect(_on_fac_id_changed)
+	fac_cal_pick.item_selected.connect(_on_fac_cal_picked)
+	fac_alt_pick.item_selected.connect(_on_fac_alt_picked)
+	fac_apply_btn.pressed.connect(_on_fac_apply)
+
 	# —— 现象页 ——
 	phen_world_pick.item_selected.connect(_on_phen_world_picked)
 	phen_pick.item_selected.connect(_on_phen_picked)
@@ -449,9 +478,10 @@ func _set_tab_titles() -> void:
 	tabs.set_tab_title(1, UiText.t("城市"))
 	tabs.set_tab_title(2, UiText.t("历法"))
 	tabs.set_tab_title(3, UiText.t("节日"))
-	tabs.set_tab_title(4, UiText.t("现象"))
-	tabs.set_tab_title(5, UiText.t("地图"))
-	tabs.set_tab_title(6, UiText.t("本地化"))
+	tabs.set_tab_title(4, UiText.t("势力"))
+	tabs.set_tab_title(5, UiText.t("现象"))
+	tabs.set_tab_title(6, UiText.t("地图"))
+	tabs.set_tab_title(7, UiText.t("本地化"))
 
 
 func _build_dialogs() -> void:
@@ -505,6 +535,8 @@ func _open_keys() -> Array:
 		keys.append("city:" + current_city_id)
 	if fest_world_id != "":
 		keys.append("fest:" + fest_world_id)
+	if fac_world_id != "":
+		keys.append("fac:" + fac_world_id)
 	if phen_world_id != "":
 		keys.append("phen:" + phen_world_id)
 	if _loc_lang != "":
@@ -522,6 +554,8 @@ func _doc_data(key: String) -> Dictionary:
 		return current_city
 	if key == "fest:" + fest_world_id:
 		return fest_data
+	if key == "fac:" + fac_world_id:
+		return fac_data
 	if key == "phen:" + phen_world_id:
 		return phen_data
 	if key == "loc:" + _loc_lang:
@@ -547,6 +581,8 @@ func _load_doc(key: String) -> Dictionary:
 			return SettingsStore.load_city(id)
 		"fest":
 			return SettingsStore.load_world_festivals(id)
+		"fac":
+			return SettingsStore.load_world_factions(id)
 		"phen":
 			return SettingsStore.load_phenomena(id)
 		"loc":
@@ -563,6 +599,8 @@ func _doc_write(key: String, data: Dictionary) -> Error:
 			return SettingsStore.save_city(id, data)
 		"fest":
 			return SettingsStore.save_world_festivals(id, data)
+		"fac":
+			return SettingsStore.save_world_factions(id, data)
 		"phen":
 			return SettingsStore.save_phenomena(id, data)
 		"loc":
@@ -575,7 +613,7 @@ func _doc_exists(key: String) -> bool:
 	if id.is_empty():
 		return false
 	match _kind(key):
-		"world", "phen", "fest":
+		"world", "phen", "fest", "fac":
 			return SettingsStore.list_world_ids().has(id)
 		"city":
 			return SettingsStore.list_city_ids().has(id)
@@ -594,6 +632,8 @@ func _doc_label(key: String) -> String:
 			return UiText.f("城市 %s", [UiText.f(FMT_ID_NAME, [id, name]) if not name.is_empty() else id])
 		"fest":
 			return UiText.f("节日列表 %s", [id])
+		"fac":
+			return UiText.f("势力 %s", [id])
 		"phen":
 			return UiText.f("现象模板 %s", [id])
 	return UiText.f("本地化 %s", [SettingsStore.language_display_name(id)])
@@ -632,13 +672,15 @@ func _dirty_keys() -> Array:
 ## 当前页正在编辑的文档；没有返回空串。
 func _tab_doc_key(tab: int) -> String:
 	match tab:
-		0, 2, 5:
+		0, 2, 6:
 			return "world:" + current_world_id
 		1:
 			return "city:" + current_city_id
 		3:
 			return "fest:" + fest_world_id
 		4:
+			return "fac:" + fac_world_id
+		5:
 			return "phen:" + phen_world_id
 	return "loc:" + _loc_lang
 
@@ -780,6 +822,7 @@ func _refresh_worlds() -> void:
 	_refresh_phen_worlds()
 	_refresh_cal_picks()
 	_refresh_fest_worlds()
+	_refresh_fac_worlds()
 
 
 func _select_world(id: String) -> void:
@@ -1927,11 +1970,13 @@ func _on_save() -> void:
 		3:
 			_save_fest_tab()
 		4:
-			_save_phen_tab()
+			_save_fac_tab()
 		5:
+			_save_phen_tab()
+		6:
 			# 地图配置是当前世界文档的一部分（与「世界」页共用同一份草稿）；城市定点则点击即存
 			_save_world_tab()
-		6:
+		7:
 			_save_loc_tab()
 
 
@@ -2044,6 +2089,7 @@ func _save_all() -> bool:
 	_refresh_cities()
 	_select_city(current_city_id)
 	_select_fest_world(fest_world_id)
+	_select_fac_world(fac_world_id)
 	_refresh_phen_worlds()
 	_select_phen_world(phen_world_id)
 	_refresh_loc_languages()
@@ -3348,6 +3394,10 @@ func _on_city_export(dir: String) -> void:
 		if FileAccess.file_exists(fest_p):
 			ok = _copy_file(SettingsStore.os_path(fest_p),
 					root_dir.path_join("Worlds").path_join(wid + ".festivals.json")) and ok
+		var fac_p := SettingsStore.factions_path(wid)
+		if FileAccess.file_exists(fac_p):
+			ok = _copy_file(SettingsStore.os_path(fac_p),
+					root_dir.path_join("Worlds").path_join(wid + ".factions.json")) and ok
 		# 数据根 Maps/<世界>/ 的参考图（导入复制的图存的是相对路径，必须一起走）
 		var map_dir := SettingsStore.os_path(SettingsStore.maps_dir()).path_join(wid)
 		if DirAccess.dir_exists_absolute(map_dir):
@@ -3381,6 +3431,8 @@ func _doc_rel(key: String) -> String:
 			return "Cities/%s.json" % _id(key)
 		"fest":
 			return "Worlds/%s.festivals.json" % _id(key)
+		"fac":
+			return "Worlds/%s.factions.json" % _id(key)
 		"phen":
 			return "Worlds/%s.phenomena.json" % _id(key)
 	return "Localization/%s.yaml" % _id(key)
@@ -3419,6 +3471,9 @@ func _on_city_export_ffw(path: String) -> void:
 		var fest_p := SettingsStore.festivals_path(wid)
 		if FileAccess.file_exists(fest_p):
 			files["Worlds/%s.festivals.json" % wid] = _read_bytes(fest_p)
+		var fac_p := SettingsStore.factions_path(wid)
+		if FileAccess.file_exists(fac_p):
+			files["Worlds/%s.factions.json" % wid] = _read_bytes(fac_p)
 		var map_dir := SettingsStore.maps_dir().path_join(wid)
 		var msrc := DirAccess.open(SettingsStore.os_path(map_dir))
 		if msrc != null:
@@ -3428,12 +3483,17 @@ func _on_city_export_ffw(path: String) -> void:
 	var fest_ids := PackedStringArray()
 	for e in SettingsStore.festivals_for_city(current_city):
 		fest_ids.append(str(e["id"]))
+	# 势力名（批D）：所属世界的全部势力 id
+	var fac_ids := PackedStringArray()
+	if wid != "":
+		for fid in SettingsStore.load_world_factions(wid).get("factions", {}).keys():
+			fac_ids.append(str(fid))
 	# 语言文件：每个语言只带与本次导出内容相关的键（cities/worlds/phenomena/festivals 组）
 	var langs := SettingsStore.list_languages()
 	for lang in langs:
 		var merged := SettingsStore.load_language_merged(lang)
 		var out := {}
-		for pair: Array in [["cities", id], ["worlds", wid], ["phenomena", ""], ["festivals", ""]]:
+		for pair: Array in [["cities", id], ["worlds", wid], ["phenomena", ""], ["festivals", ""], ["factions", ""]]:
 			var group: String = str(pair[0])
 			var keys := PackedStringArray()
 			if str(pair[1]) != "":
@@ -3442,6 +3502,8 @@ func _on_city_export_ffw(path: String) -> void:
 				keys = phen_ids
 			elif group == "festivals":
 				keys = fest_ids
+			elif group == "factions":
+				keys = fac_ids
 			var entries: Dictionary = merged.get(group, {})
 			var sub := {}
 			for k in keys:
@@ -3542,3 +3604,211 @@ func _apply_status() -> void:
 	status_label.text = _status_text + ("　" + UiText.f("●　有 %d 处未保存改动（关闭时会询问处理）", [n]) if n > 0 else "")
 	if not SettingsStore.data_writable():
 		status_label.text += "　" + UiText.f("⚠ 数据目录不可写：%s（改动无法保存）——请把数据移到可写位置，或用 --data-dir=<路径> 指定", [SettingsStore.data_root()])
+
+
+# ———————— 势力页（批D 前置：世界持定义、势力持分配模板、城市持覆盖）——————
+
+func _refresh_fac_worlds() -> void:
+	fac_world_pick.clear()
+	for id in world_ids:
+		var disp := _zh_name("worlds", id)
+		fac_world_pick.add_item(UiText.f(FMT_ID_NAME, [id, disp]) if not disp.is_empty() else id, 0)
+		fac_world_pick.set_item_metadata(fac_world_pick.item_count - 1, id)
+	if fac_world_id == "" and not world_ids.is_empty():
+		fac_world_id = world_ids[0]
+	for i in fac_world_pick.item_count:
+		if str(fac_world_pick.get_item_metadata(i)) == fac_world_id:
+			fac_world_pick.select(i)
+			break
+
+
+func _select_fac_world(id: String) -> void:
+	_stash_open("fac:" + fac_world_id, fac_data)
+	fac_world_id = id
+	fac_faction_id = ""
+	var key := "fac:" + id
+	if id == "":
+		fac_data = {}
+	elif _stash.has(key):
+		fac_data = _stash[key]
+		_stash.erase(key)
+	else:
+		fac_data = _load_doc(key)
+		_snapshot(key, fac_data)
+	_refresh_fac_worlds()
+	_refresh_fac_factions()
+
+
+func _refresh_fac_factions() -> void:
+	_fac_syncing = true
+	fac_pick.clear()
+	var factions: Dictionary = fac_data.get("factions", {})
+	var ids: Array = factions.keys()
+	ids.sort()
+	for fid in ids:
+		var n: int = (factions[fid].get("cities", []) as Array).size()
+		fac_pick.add_item("%s（%d）" % [str(fid), n], 0)
+		fac_pick.set_item_metadata(fac_pick.item_count - 1, str(fid))
+	if not ids.has(fac_faction_id):
+		fac_faction_id = str(ids[0]) if not ids.is_empty() else ""
+	for i in fac_pick.item_count:
+		if str(fac_pick.get_item_metadata(i)) == fac_faction_id:
+			fac_pick.select(i)
+			break
+	_fac_syncing = false
+	_rebuild_fac_form()
+
+
+func _fac_faction() -> Dictionary:
+	if fac_faction_id == "":
+		return {}
+	var f: Variant = fac_data.get("factions", {}).get(fac_faction_id, {})
+	return f if typeof(f) == TYPE_DICTIONARY else {}
+
+
+func _rebuild_fac_form() -> void:
+	_fac_syncing = true
+	var f := _fac_faction()
+	var has := not f.is_empty()
+	fac_id_edit.editable = has
+	fac_cal_pick.disabled = not has
+	fac_alt_pick.disabled = not has
+	fac_apply_btn.disabled = not has
+	fac_del_btn.disabled = not has
+	_clear_children(fac_fest_boxes)
+	_clear_children(fac_city_boxes)
+	if has:
+		fac_id_edit.text = fac_faction_id
+		# 历法基准/副历法：本世界的 base_dates（副历法首项「不使用」）
+		var base_dates: Array = SettingsStore.load_world(fac_world_id).get("base_dates", [])
+		_fill_system_pick(fac_cal_pick, base_dates, UiText.t("（未指定 → 公历）"),
+				str(f.get("calendar", "")), UiText.t("天"))
+		_fill_system_pick(fac_alt_pick, base_dates, UiText.t("（不使用）"),
+				str(f.get("calendar_alt", "")), UiText.t("天"))
+		# 节日列表勾选
+		var lists: Dictionary = SettingsStore.load_world_festivals(fac_world_id).get("lists", {})
+		var assigned_fest: Array = f.get("festivals", [])
+		for lid in lists.keys():
+			var cb := CheckBox.new()
+			cb.text = "%s（%d）" % [str(lid), (lists[lid] as Array).size()]
+			cb.button_pressed = assigned_fest.has(str(lid))
+			cb.toggled.connect(func(pressed: bool) -> void:
+				if _fac_syncing:
+					return
+				var arr: Array = _fac_faction().get("festivals", [])
+				if pressed and not arr.has(str(lid)):
+					arr.append(str(lid))
+				elif not pressed and arr.has(str(lid)):
+					arr.erase(str(lid))
+				_fac_faction()["festivals"] = arr)
+			fac_fest_boxes.add_child(cb)
+		# 成员城市勾选（本世界的城市）
+		var members: Array = f.get("cities", [])
+		for cid in SettingsStore.list_city_ids():
+			var cd := SettingsStore.load_city(str(cid))
+			if str(cd.get("world", "")) != fac_world_id:
+				continue
+			var cb2 := CheckBox.new()
+			var disp := _zh_name("cities", str(cid))
+			cb2.text = UiText.f(FMT_ID_NAME, [str(cid), disp]) if not disp.is_empty() else str(cid)
+			cb2.button_pressed = members.has(str(cid))
+			cb2.toggled.connect(func(pressed: bool) -> void:
+				if _fac_syncing:
+					return
+				var arr: Array = _fac_faction().get("cities", [])
+				if pressed and not arr.has(str(cid)):
+					arr.append(str(cid))
+				elif not pressed and arr.has(str(cid)):
+					arr.erase(str(cid))
+				_fac_faction()["cities"] = arr)
+			fac_city_boxes.add_child(cb2)
+	else:
+		fac_id_edit.text = ""
+	_fac_syncing = false
+
+
+func _on_fac_world_picked(index: int) -> void:
+	_select_fac_world(str(fac_world_pick.get_item_metadata(index)))
+
+
+func _on_fac_picked(index: int) -> void:
+	if _fac_syncing:
+		return
+	fac_faction_id = str(fac_pick.get_item_metadata(index))
+	_rebuild_fac_form()
+
+
+func _on_fac_add() -> void:
+	if fac_world_id == "":
+		return
+	var factions: Dictionary = fac_data.get("factions", {})
+	var fid := "faction"
+	var k := 1
+	while factions.has(fid):
+		k += 1
+		fid = "faction%d" % k
+	factions[fid] = {"cities": [], "calendar": "", "calendar_alt": "", "festivals": []}
+	fac_data["factions"] = factions
+	fac_faction_id = fid
+	_refresh_fac_factions()
+
+
+func _on_fac_del() -> void:
+	if fac_faction_id == "":
+		return
+	fac_data.get("factions", {}).erase(fac_faction_id)
+	fac_faction_id = ""
+	_refresh_fac_factions()
+
+
+func _on_fac_id_changed(t: String) -> void:
+	if fac_faction_id == "" or t.is_empty() or t == fac_faction_id:
+		return
+	var factions: Dictionary = fac_data.get("factions", {})
+	if factions.has(t) or not factions.has(fac_faction_id):
+		return
+	factions[t] = factions[fac_faction_id]
+	factions.erase(fac_faction_id)
+	fac_faction_id = t
+	_fac_syncing = true
+	_refresh_fac_factions()
+	_fac_syncing = false
+
+
+func _on_fac_cal_picked(index: int) -> void:
+	if _fac_syncing:
+		return
+	_fac_faction()["calendar"] = str(fac_cal_pick.get_item_metadata(index))
+
+
+func _on_fac_alt_picked(index: int) -> void:
+	if _fac_syncing:
+		return
+	_fac_faction()["calendar_alt"] = str(fac_alt_pick.get_item_metadata(index))
+
+
+## 分配下发（批D 前置批复的「实践」）：势力模板写进成员城市文件；城市字段仍是权威覆盖项。
+func _on_fac_apply() -> void:
+	if fac_faction_id == "":
+		return
+	_save_key("fac:" + fac_world_id)  # 先把势力模板落盘，再下发
+	var n := SettingsStore.apply_faction(fac_world_id, fac_faction_id)
+	if n < 0:
+		_set_status(UiText.t("下发失败：势力不存在"))
+		return
+	_refresh_cities()
+	_select_city(current_city_id)
+	_set_status(UiText.f("已把「%s」的历法与节日分配下发到 %d 座成员城市", [fac_faction_id, n]))
+
+
+func _save_fac_tab() -> void:
+	if fac_world_id.is_empty():
+		_set_status(UiText.t("没有可保存的世界势力"))
+		return
+	var wid := fac_world_id
+	if not _save_key("fac:" + wid):
+		return
+	_save_zh_names_if_dirty()
+	_refresh_fac_worlds()
+	_select_fac_world(wid)
+	_set_status(UiText.f("已保存 Worlds/%s.factions.json 与本地化", [wid]))

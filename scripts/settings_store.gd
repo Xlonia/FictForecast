@@ -280,7 +280,7 @@ static func list_world_ids() -> Array[String]:
 	var dir := DirAccess.open(worlds_dir())
 	if dir != null:
 		for f in dir.get_files():
-			# 世界清单排除附属文件（现象/节日模板，批C 起 .festivals.json 同样不算世界）
+			# 世界清单排除附属文件（现象/节日/势力模板，批C 起同样不算世界）
 			if f.get_extension().to_lower() == "json" and not _is_world_sidecar(f):
 				ids.append(f.get_basename())
 	for p in FfwPacks.pack_paths():
@@ -295,7 +295,8 @@ static func list_world_ids() -> Array[String]:
 
 ## Worlds/ 下的世界附属文件（不算是世界本身）。
 static func _is_world_sidecar(name: String) -> bool:
-	return name.ends_with(".phenomena.json") or name.ends_with(".festivals.json")
+	return name.ends_with(".phenomena.json") or name.ends_with(".festivals.json") \
+			or name.ends_with(".factions.json")
 
 
 ## 读取某座城市的气候表：内容包优先（整文件覆盖），回落散文件；都没有返回 null。
@@ -486,6 +487,62 @@ static func festival_names_for_track(city: Dictionary, cal_id: String,
 		var n := _loc_lookup("festivals", str(e["id"]), lang)
 		out.append(n if not n.is_empty() else str(e["id"]))
 	return out
+
+
+# ———————— 势力/国家（批D 前置批复：世界持定义、势力持分配模板、城市持覆盖）———————
+## Worlds/<世界ID>.factions.json：
+##   {"factions": {势力id: {"cities": [城市id…], "calendar": "", "calendar_alt": "",
+##                           "festivals": [列表id…]}}}
+## 「应用到成员城市」把势力的分配写进成员城市文件（城市字段仍是权威覆盖项，可再手改）；
+## 势力名称走 Localization 的 factions.<id>（同类回退链）。
+
+const FACTIONS_DEFAULTS := {"factions": {}}
+
+
+static func factions_path(world_id: String) -> String:
+	return worlds_dir().path_join(world_id + ".factions.json")
+
+
+static func load_world_factions(world_id: String) -> Dictionary:
+	var t := FfwPacks.read_data_text("Worlds/%s.factions.json" % world_id)
+	if t != "":
+		var parsed = JSON.parse_string(t)
+		if typeof(parsed) == TYPE_DICTIONARY:
+			return _complete_json(parsed, FACTIONS_DEFAULTS)
+	return _load_json(factions_path(world_id), FACTIONS_DEFAULTS)
+
+
+static func save_world_factions(world_id: String, data: Dictionary) -> Error:
+	# 形状防御：factions 必须是字典（防世界骨架/现象/节日数据误入，同 phenomena 事故防御）
+	if not data.has("factions") or typeof(data["factions"]) != TYPE_DICTIONARY:
+		push_error("save_world_factions 拒绝写入：数据缺少 factions 字典（%s）" % factions_path(world_id))
+		return ERR_INVALID_DATA
+	return _save_json(factions_path(world_id), data)
+
+
+## 势力分配下发：把该势力的历法基准/副历法/节日列表写进每个成员城市（城市文件逐个落盘）。
+## 返回成功应用的城市数；势力不存在返回 -1。
+static func apply_faction(world_id: String, faction_id: String) -> int:
+	var f: Dictionary = load_world_factions(world_id).get("factions", {}).get(faction_id, {})
+	if f.is_empty():
+		return -1
+	var ok := 0
+	for cid in f.get("cities", []):
+		var city_id := str(cid)
+		if not list_city_ids().has(city_id):
+			continue
+		var cd := load_city(city_id)
+		if str(cd.get("world", "")) != world_id:
+			continue  # 不属于这个世界的城市不套用
+		cd["calendar"] = str(f.get("calendar", ""))
+		cd["calendar_alt"] = str(f.get("calendar_alt", ""))
+		var fest: Array = []
+		for x in f.get("festivals", []):
+			fest.append(str(x))
+		cd["festivals"] = fest
+		if save_city(city_id, cd) == OK:
+			ok += 1
+	return ok
 
 
 static func load_localization() -> Dictionary:

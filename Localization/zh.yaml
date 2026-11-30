@@ -9,3 +9,25 @@ worlds:
 phenomena:
   subtropical_high: 副热带高压（示例）
   meiyu_front: 梅雨准静止锋（示例）
+
+months:
+  m1: 年月（岚月）
+  m2: 樱月
+  m3: 花月
+  m4: 栀月
+  m5: 露月
+  m6: 炎月
+  m7: 伏月
+  m8: 秋月
+  m9: 雾月
+  m10: 霜月
+  m11: 雪月
+  m12: 寒月
+  runri: 闰
+  darun: 大闰
+
+festivals:
+  xinnian: 新年
+  shuinian: 水难日
+  qiuyujie: 秋雨节
+  furi: 伏日

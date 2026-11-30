@@ -486,6 +486,8 @@ func _init() -> void:
 	_run_cycles_section()
 	# —— 24. 批C：节日系统（列表文件/城市多选并集/双历轨道比对）——
 	_run_fest_section()
+	# —— 25. 批D 前置：势力（模板/下发/成员与世界过滤）——
+	_run_faction_section()
 	_finish()
 
 
@@ -934,3 +936,48 @@ func _finish() -> void:
 	else:
 		printerr("== %d 项失败 ==" % _fails)
 	quit(1 if _fails > 0 else 0)
+
+
+## 25. 势力（临时数据根，用后即删）：模板落盘/形状防御/下发写成员城市/世界与成员过滤。
+func _run_faction_section() -> void:
+	var root := "user://ff_selftest_fac"
+	OS.set_environment("FF_DATA_DIR", ProjectSettings.globalize_path(root))
+	DirAccess.make_dir_recursive_absolute(SettingsStore.worlds_dir())
+	DirAccess.make_dir_recursive_absolute(SettingsStore.cities_dir())
+	_check(SettingsStore.save_world_factions("facworld", {"factions": []}) == ERR_INVALID_DATA,
+			"势力文件形状防御（factions 非字典拒绝）")
+	SettingsStore.save_world("facworld", {"seed": 1, "base_times": [], "base_dates": [
+		{"id": "cx", "offset_days": 0}, {"id": "cy", "offset_days": 0}]})
+	DirAccess.make_dir_recursive_absolute(SettingsStore.climate_dir())
+	for cid in ["ca", "cb", "c_other"]:
+		var cf := FileAccess.open(SettingsStore.climate_dir().path_join(cid + ".csv"), FileAccess.WRITE)
+		cf.store_string("tmean,10,10,10,10,10,10,10,10,10,10,10,10
+")
+		cf.close()
+	var fac := {"factions": {"gui": {"cities": ["ca", "c_other"], "calendar": "cx",
+			"calendar_alt": "cy", "festivals": ["fl"]}}}
+	_check(SettingsStore.save_world_factions("facworld", fac) == OK, "势力模板写入")
+	# 成员城市 ca（本世界）；cb 本世界但不在成员里；c_other 挂在别的世界（会被过滤）
+	SettingsStore.save_city("ca", {"world": "facworld", "calendar": "", "calendar_alt": "", "festivals": []})
+	SettingsStore.save_city("cb", {"world": "facworld", "calendar": "", "calendar_alt": "", "festivals": []})
+	SettingsStore.save_city("c_other", {"world": "otherworld", "calendar": "", "calendar_alt": "", "festivals": []})
+	var n := SettingsStore.apply_faction("facworld", "gui")
+	_check(n == 1, "下发只作用于本世界成员城市（实际 %d，应为 1）" % n)
+	var ca := SettingsStore.load_city("ca")
+	_check(str(ca.get("calendar", "")) == "cx" and str(ca.get("calendar_alt", "")) == "cy"
+			and (ca.get("festivals", []) as Array) == ["fl"], "成员城市收到完整分配")
+	var cb := SettingsStore.load_city("cb")
+	_check(str(cb.get("calendar", "")) == "", "非成员城市不受影响")
+	_check(SettingsStore.apply_faction("facworld", "nope") == -1, "未知势力返回 -1")
+	# 清理
+	OS.set_environment("FF_DATA_DIR", "")
+	for f in ["facworld.json", "facworld.factions.json"]:
+		DirAccess.remove_absolute(root.path_join("Worlds").path_join(f))
+	for f in ["ca.json", "cb.json", "c_other.json"]:
+		DirAccess.remove_absolute(root.path_join("Cities").path_join(f))
+	for f in ["ca.csv", "cb.csv", "c_other.csv"]:
+		DirAccess.remove_absolute(root.path_join("Climate").path_join(f))
+	DirAccess.remove_absolute(root.path_join("Worlds"))
+	DirAccess.remove_absolute(root.path_join("Cities"))
+	DirAccess.remove_absolute(root.path_join("Climate"))
+	DirAccess.remove_absolute(root)
