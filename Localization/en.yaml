@@ -84,7 +84,6 @@ ui:
   创建语言: New language
   删除: Delete
   加载参考图…: Load reference map…
-  历法 calendar: Calendar
   参考图加载失败：%s: Failed to load reference map: %s
   参考图复制到工程失败，改用原路径: Failed to copy the map into the project; using the original path
   参考图已加载（%d×%d）——点击或拖动给选中城市定点；图片路径与经纬范围用「保存当前页」落盘: Reference map loaded (%d×%d) — click or drag to place the selected city; image path and lat/lon range are written by “Save tab”.
@@ -340,3 +339,37 @@ ui:
   日期格式: Date format
   占位符：{y}年 {m}月序 {d}日 {name}月份名 {wd}星期 {gz}日柱；双零补位用 {mm}/{dd}。: Placeholders: {y} year {m} month no. {d} day {name} month name {wd} weekday {gz} day-pillar; zero-padded {mm}/{dd}.
   {y}年{name}{d}日 {wd}: {y}年{name}{d}日 {wd}
+  今日节日：%s: Today's festivals: %s
+  历法: Calendar
+  节日: Festivals
+  节日列表 %s: Festival lists %s
+  （不使用）: (none)
+  规则历法: rule calendar
+  公历锚定: Gregorian anchor
+  公历锚定（差天数）: Gregorian anchor (day offset)
+  规则历法（月表/插入月）: Rule calendar (months/inserts)
+  30 ｜ seq … ｜ expr …（0 = 缺席）: 30 | seq … | expr … (0 = absent)
+  ✗ 规则非法——检查锚日、月表 id、from 与表达式（详情见输出面板）: ✗ Invalid rules — check anchor date, month ids, from, and expressions (details in output)
+  ✓ 合法——锚年 %d 天（19 年周期均值 %.2f）: ✓ Valid — anchor year %d days (19-year cycle mean %.2f)
+  月id/插入月id: month/insert id
+  没有可保存的世界节日: No world festivals to save
+  已保存 Worlds/%s.festivals.json 与本地化: Saved Worlds/%s.festivals.json and localization
+  历法基准 calendar: 历法基准 calendar
+  副历法 calendar_alt: 副历法 calendar_alt
+  节日列表 festivals —— 可多选分配（地方节日与世界通用节日并存；名称走 festivals.<id>）: Festival lists — assign multiple per city (local & universal coexist); names via festivals.<id>
+  ＋ 新历法: ＋ New calendar
+  ✕ 删除: ✕ Delete
+  历法 id（城市引用）: Calendar id (referenced by cities)
+  历法类型: Calendar type
+  差天数（公历条目）: Day offset (Gregorian entries)
+  锚日 y/m/d ← 公历 g: Anchor y/m/d ← Gregorian g
+  月份表 —— 天数写法：30 ｜ seq 10226 30,29,30,…（from 年起按年轮换）｜ expr <表达式，变量 y/a/i/m/gy>: Month table — day count: 30 | seq 10226 30,29,30,… (cycles from that year) | expr <expression, vars y/a/i/m/gy>
+  ＋ 添加月份: ＋ Add month
+  插入月（闰日/闰月）—— after 指向前声明的 id；when 表达式缺省恒真；days 同月份写法（0 = 缺席）: Inserted months (leap days/months) — 'after' refers to a previously declared id; 'when' defaults to always true; days same syntax (0 = absent)
+  ＋ 添加插入月: ＋ Add inserted month
+  ＋ 新列表: ＋ New list
+  ✕ 删除列表: ✕ Delete list
+  列表 id（城市多选分配）: List id (cities multi-assign)
+  节日条目 —— cal=该世界的历法 id；mid=月份/插入月 id（闰日也可设节）；名称走 festivals.<id>: Festival entries — cal = calendar id of this world; mid = month/insert id (leap days can host festivals); names via festivals.<id>
+  ＋ 添加节日: ＋ Add festival
+  列表保存在 Worlds/<世界>.festivals.json；城市页可多选分配——同一节日可因地区挂在不同历法（伏日：南桂正阳历6/1、西北桂正阴历6/1），类似中国香港的中英双节日模式。: Lists live in Worlds/<world>.festivals.json; assign multiple per city on the city page — the same festival may bind to different calendars by region (Furi: southern solar 6/1, western/northern lunar 6/1), like Hong Kong's dual holiday pattern.

@@ -132,6 +132,7 @@ const CITY_DEFAULTS := {
 	"timez": 0,      # 时区偏差（分钟）
 	"calendar": "",  # 引用世界 base_dates 的 id；非法/空 → 公历
 	"calendar_alt": "",  # 副历法（批B，可空）：引用另一条 base_dates 的 id，仅作显示（DeepSeek 双历方案）
+	"festivals": [], # 节日列表 id 数组（批C：多选分配，地方/通用列表并存——香港双节日模式）
 	"wallpaper": {}, # { 系列id: [路径, …] }
 	"effects": {},   # { 系列id: [标识, …] }
 	# 坐标锚定方式（m3.8 / 收官批复：新城市默认锚定图上位置——拖到哪就是哪）：
@@ -279,16 +280,22 @@ static func list_world_ids() -> Array[String]:
 	var dir := DirAccess.open(worlds_dir())
 	if dir != null:
 		for f in dir.get_files():
-			if f.get_extension().to_lower() == "json" and not f.ends_with(".phenomena.json"):
+			# 世界清单排除附属文件（现象/节日模板，批C 起 .festivals.json 同样不算世界）
+			if f.get_extension().to_lower() == "json" and not _is_world_sidecar(f):
 				ids.append(f.get_basename())
 	for p in FfwPacks.pack_paths():
 		for e in FfwPacks.entries(p):
-			if e.begins_with("Worlds/") and e.ends_with(".json") and not e.ends_with(".phenomena.json"):
+			if e.begins_with("Worlds/") and e.ends_with(".json") and not _is_world_sidecar(e):
 				var id := e.get_file().get_basename()
 				if not ids.has(id):
 					ids.append(id)
 	ids.sort()
 	return ids
+
+
+## Worlds/ 下的世界附属文件（不算是世界本身）。
+static func _is_world_sidecar(name: String) -> bool:
+	return name.ends_with(".phenomena.json") or name.ends_with(".festivals.json")
 
 
 ## 读取某座城市的气候表：内容包优先（整文件覆盖），回落散文件；都没有返回 null。
@@ -400,6 +407,85 @@ static func save_phenomena(world_id: String, data: Dictionary) -> Error:
 		push_error("save_phenomena 拒绝写入：数据缺少 phenomena 数组（%s）" % phenomena_path(world_id))
 		return ERR_INVALID_DATA
 	return _save_json(phenomena_path(world_id), data)
+
+
+# ———————— 节日系统（批C 批复：城市多选分配节日列表，地方/通用并存）———————
+## 列表定义在 Worlds/<世界ID>.festivals.json（历法绑定按该世界的 base_dates id）：
+##   {"lists": {"common": [{"id","cal","mid","d"}, …], "local_west": […]}}
+## 城市城市字段 festivals: [列表id, …] 多选分配（香港中英双节日模式）；
+## 节日名称走 Localization 的 festivals.<id>（同类回退链）。
+
+const FESTIVALS_DEFAULTS := {"lists": {}}
+
+
+static func festivals_path(world_id: String) -> String:
+	return worlds_dir().path_join(world_id + ".festivals.json")
+
+
+static func load_world_festivals(world_id: String) -> Dictionary:
+	var t := FfwPacks.read_data_text("Worlds/%s.festivals.json" % world_id)
+	if t != "":
+		var parsed = JSON.parse_string(t)
+		if typeof(parsed) == TYPE_DICTIONARY:
+			return _complete_json(parsed, FESTIVALS_DEFAULTS)
+	return _load_json(festivals_path(world_id), FESTIVALS_DEFAULTS)
+
+
+static func save_world_festivals(world_id: String, data: Dictionary) -> Error:
+	# 形状防御：lists 必须是字典（防世界骨架/现象数据误入，同 phenomena 事故防御）
+	if not data.has("lists") or typeof(data["lists"]) != TYPE_DICTIONARY:
+		push_error("save_world_festivals 拒绝写入：数据缺少 lists 字典（%s）" % festivals_path(world_id))
+		return ERR_INVALID_DATA
+	return _save_json(festivals_path(world_id), data)
+
+
+## 城市的节日并集：按城市 festivals 列表顺序展开（重复节日 id 先到先得），
+## 只收录城市实际挂有的历法（cal = calendar 或 calendar_alt）——
+## 不挂该历法的城市不庆祝该节（伏日：南桂正挂阳历、西北桂正挂阴历）。
+static func festivals_for_city(city: Dictionary) -> Array:
+	var out: Array = []
+	var seen := {}
+	var cal_ids := {}
+	for c in [str(city.get("calendar", "")), str(city.get("calendar_alt", ""))]:
+		if not c.is_empty():
+			cal_ids[c] = true
+	var wid := str(city.get("world", ""))
+	if wid.is_empty() or not list_world_ids().has(wid):
+		return out
+	var wf := load_world_festivals(wid)
+	var lists: Dictionary = wf.get("lists", {})
+	for list_id in city.get("festivals", []):
+		var entries: Variant = lists.get(str(list_id), null)
+		if typeof(entries) != TYPE_ARRAY:
+			continue
+		for e in entries:
+			if typeof(e) != TYPE_DICTIONARY:
+				continue
+			var fid := str(e.get("id", ""))
+			if fid.is_empty() or seen.has(fid):
+				continue
+			if not cal_ids.has(str(e.get("cal", ""))):
+				continue
+			seen[fid] = true
+			out.append({"list": str(list_id), "id": fid, "cal": str(e.get("cal", "")),
+					"mid": str(e.get("mid", "")), "d": int(e.get("d", 1))})
+	return out
+
+
+## 某一历法轨道上「今天」的节日名（主/副历各调一次；date = 该历法的 sim_date）。
+static func festival_names_for_track(city: Dictionary, cal_id: String,
+		date: Dictionary, lang: String) -> Array:
+	var out: Array = []
+	for e in festivals_for_city(city):
+		if str(e["cal"]) != str(cal_id):
+			continue
+		if str(e["mid"]) != str(date.get("id", "")):
+			continue
+		if int(date.get("d", 0)) != int(e["d"]):
+			continue
+		var n := _loc_lookup("festivals", str(e["id"]), lang)
+		out.append(n if not n.is_empty() else str(e["id"]))
+	return out
 
 
 static func load_localization() -> Dictionary:

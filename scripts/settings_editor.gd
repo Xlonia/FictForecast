@@ -91,6 +91,41 @@ var _form_syncing := false          # 表单回填期间屏蔽控件回写
 @onready var wall_add_btn: Button = $Root/Column/Tabs/CityTab/Scroll/Form/WallSection/AddBtn
 @onready var effect_rows: VBoxContainer = $Root/Column/Tabs/CityTab/Scroll/Form/EffectSection/Rows
 @onready var effect_add_btn: Button = $Root/Column/Tabs/CityTab/Scroll/Form/EffectSection/AddBtn
+@onready var alt_pick: OptionButton = $Root/Column/Tabs/CityTab/Scroll/Form/SystemRow/AltPick
+@onready var fest_boxes: VBoxContainer = $Root/Column/Tabs/CityTab/Scroll/Form/FestSection/Boxes
+
+# —— 历法页（批C：历法定义在世界、城市只引用；专有标签页）——
+@onready var cal_world_pick: OptionButton = $Root/Column/Tabs/CalTab/CalTop/CalWorldPick
+@onready var cal_entry_pick: OptionButton = $Root/Column/Tabs/CalTab/CalTop/CalEntryPick
+@onready var cal_add_btn: Button = $Root/Column/Tabs/CalTab/CalTop/CalAddBtn
+@onready var cal_del_btn: Button = $Root/Column/Tabs/CalTab/CalTop/CalDelBtn
+@onready var cal_id_edit: LineEdit = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalIdRow/CalIdEdit
+@onready var cal_kind_pick: OptionButton = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalKindRow/CalKindPick
+@onready var cal_offset_spin: SpinBox = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalOffsetRow/CalOffsetSpin
+@onready var cal_ay_spin: SpinBox = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalAnchorRow/CalAySpin
+@onready var cal_am_spin: SpinBox = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalAnchorRow/CalAmSpin
+@onready var cal_ad_spin: SpinBox = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalAnchorRow/CalAdSpin
+@onready var cal_gy_spin: SpinBox = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalAnchorRow/CalGySpin
+@onready var cal_gm_spin: SpinBox = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalAnchorRow/CalGmSpin
+@onready var cal_gd_spin: SpinBox = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalAnchorRow/CalGdSpin
+@onready var cal_month_rows: VBoxContainer = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalMonthsSection/Rows
+@onready var cal_month_add: Button = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalMonthsSection/AddBtn
+@onready var cal_insert_rows: VBoxContainer = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalInsertsSection/Rows
+@onready var cal_insert_add: Button = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalInsertsSection/AddBtn
+@onready var cal_validity: Label = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalValidity
+@onready var cal_offset_row: HBoxContainer = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalOffsetRow
+@onready var cal_anchor_row: HBoxContainer = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalAnchorRow
+@onready var cal_months_section: VBoxContainer = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalMonthsSection
+@onready var cal_inserts_section: VBoxContainer = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalInsertsSection
+
+# —— 节日页（批C：列表定义在世界，城市多选分配——香港双节日模式）——
+@onready var fest_world_pick: OptionButton = $Root/Column/Tabs/FestTab/FestTop/FestWorldPick
+@onready var fest_list_pick: OptionButton = $Root/Column/Tabs/FestTab/FestTop/FestListPick
+@onready var fest_add_btn: Button = $Root/Column/Tabs/FestTab/FestTop/FestAddBtn
+@onready var fest_del_btn: Button = $Root/Column/Tabs/FestTab/FestTop/FestDelBtn
+@onready var fest_list_id_edit: LineEdit = $Root/Column/Tabs/FestTab/FestScroll/FestForm/FestListIdRow/FestListIdEdit
+@onready var fest_entry_rows: VBoxContainer = $Root/Column/Tabs/FestTab/FestScroll/FestForm/FestEntrySection/Rows
+@onready var fest_entry_add: Button = $Root/Column/Tabs/FestTab/FestScroll/FestForm/FestEntrySection/AddBtn
 
 # —— 地图页：参考图 + 投影 + 经纬范围（挂在当前世界文档上）；城市定点（点击即存）——
 @onready var map_world_pick: OptionButton = $Root/Column/Tabs/MapTab/MapTop/MapWorldPick
@@ -196,6 +231,12 @@ var _ffw_import_dialog: FileDialog   # 导入 .ffw 内容包（拷进 data/ffmod
 
 var phen_world_id := ""
 var phen_data := {}      # Worlds/<id>.phenomena.json 内容
+var fest_world_id := ""  # 节日页当前世界（Worlds/<id>.festivals.json，批C）
+var fest_data := {}      # 节日列表文档 {"lists": {列表id: [条目…]}}
+var fest_list_id := ""   # 节日页当前列表 id
+var cal_entry_idx := -1  # 历法页当前 base_dates 下标（与世界页共用 current_world 文档）
+var _cal_syncing := false
+var _fest_syncing := false
 var phen_index := -1
 
 
@@ -247,6 +288,7 @@ func _ready() -> void:
 	_select_loc_lang("zh" if SettingsStore.list_languages().has("zh") else SettingsStore.list_languages()[0])
 	_fill_phen_picks()
 	_select_phen_world(world_ids[0] if not world_ids.is_empty() else "")
+	_select_fest_world(world_ids[0] if not world_ids.is_empty() else "")
 	_build_map_tab()
 	_build_dialogs()
 	_connect_signals()
@@ -258,6 +300,8 @@ func _ready() -> void:
 				_select_world(_id(str(key)))
 			"city":
 				_select_city(_id(str(key)))
+			"fest":
+				_select_fest_world(_id(str(key)))
 			"phen":
 				_select_phen_world(_id(str(key)))
 			"loc":
@@ -275,7 +319,7 @@ func _ready() -> void:
 	_dirty_timer.timeout.connect(_on_dirty_tick)
 	add_child(_dirty_timer)
 
-	# 开发辅助：FF_EDITOR_TAB=0/1/2 启动时定位到指定页签
+	# 开发辅助：FF_EDITOR_TAB=0..6 启动时定位到指定页签
 	var env_tab := OS.get_environment("FF_EDITOR_TAB")
 	if env_tab.is_valid_int():
 		tabs.current_tab = clampi(env_tab.to_int(), 0, tabs.get_tab_count() - 1)
@@ -303,6 +347,7 @@ func _connect_signals() -> void:
 	world_ref_pick.item_selected.connect(_on_city_world_ref)
 	times_pick.item_selected.connect(_on_times_picked)
 	calendar_pick.item_selected.connect(_on_calendar_picked)
+	alt_pick.item_selected.connect(_on_alt_picked)
 	name_edit.text_changed.connect(_on_city_name_changed)
 	long_spin.value_changed.connect(_on_geo_spin_changed)
 	lati_spin.value_changed.connect(_on_geo_spin_changed)
@@ -315,6 +360,27 @@ func _connect_signals() -> void:
 	anchor_btn.toggled.connect(_on_anchor_toggled)
 	wall_add_btn.pressed.connect(_on_add_wallpaper)
 	effect_add_btn.pressed.connect(_on_add_effect)
+
+	# —— 历法页（与世界页共用同一份世界文档；编辑即世界草稿的一部分）——
+	cal_world_pick.item_selected.connect(_on_cal_world_picked)
+	cal_entry_pick.item_selected.connect(_on_cal_entry_picked)
+	cal_add_btn.pressed.connect(_on_cal_add)
+	cal_del_btn.pressed.connect(_on_cal_del)
+	cal_id_edit.text_changed.connect(_on_cal_id_changed)
+	cal_kind_pick.item_selected.connect(_on_cal_kind_picked)
+	cal_offset_spin.value_changed.connect(_on_cal_offset_changed)
+	for s: SpinBox in [cal_ay_spin, cal_am_spin, cal_ad_spin, cal_gy_spin, cal_gm_spin, cal_gd_spin]:
+		s.value_changed.connect(func(_v: float) -> void: _on_cal_anchor_changed())
+	cal_month_add.pressed.connect(_on_cal_month_add)
+	cal_insert_add.pressed.connect(_on_cal_insert_add)
+
+	# —— 节日页 ——
+	fest_world_pick.item_selected.connect(_on_fest_world_picked)
+	fest_list_pick.item_selected.connect(_on_fest_list_picked)
+	fest_add_btn.pressed.connect(_on_fest_add)
+	fest_del_btn.pressed.connect(_on_fest_del)
+	fest_list_id_edit.text_changed.connect(_on_fest_list_id_changed)
+	fest_entry_add.pressed.connect(_on_fest_entry_add)
 
 	# —— 现象页 ——
 	phen_world_pick.item_selected.connect(_on_phen_world_picked)
@@ -381,9 +447,11 @@ func _connect_signals() -> void:
 func _set_tab_titles() -> void:
 	tabs.set_tab_title(0, UiText.t("世界"))
 	tabs.set_tab_title(1, UiText.t("城市"))
-	tabs.set_tab_title(2, UiText.t("现象"))
-	tabs.set_tab_title(3, UiText.t("地图"))
-	tabs.set_tab_title(4, UiText.t("本地化"))
+	tabs.set_tab_title(2, UiText.t("历法"))
+	tabs.set_tab_title(3, UiText.t("节日"))
+	tabs.set_tab_title(4, UiText.t("现象"))
+	tabs.set_tab_title(5, UiText.t("地图"))
+	tabs.set_tab_title(6, UiText.t("本地化"))
 
 
 func _build_dialogs() -> void:
@@ -435,6 +503,8 @@ func _open_keys() -> Array:
 		keys.append("world:" + current_world_id)
 	if current_city_id != "":
 		keys.append("city:" + current_city_id)
+	if fest_world_id != "":
+		keys.append("fest:" + fest_world_id)
 	if phen_world_id != "":
 		keys.append("phen:" + phen_world_id)
 	if _loc_lang != "":
@@ -450,6 +520,8 @@ func _doc_data(key: String) -> Dictionary:
 		return current_world
 	if key == "city:" + current_city_id:
 		return current_city
+	if key == "fest:" + fest_world_id:
+		return fest_data
 	if key == "phen:" + phen_world_id:
 		return phen_data
 	if key == "loc:" + _loc_lang:
@@ -473,6 +545,8 @@ func _load_doc(key: String) -> Dictionary:
 			return w
 		"city":
 			return SettingsStore.load_city(id)
+		"fest":
+			return SettingsStore.load_world_festivals(id)
 		"phen":
 			return SettingsStore.load_phenomena(id)
 		"loc":
@@ -487,6 +561,8 @@ func _doc_write(key: String, data: Dictionary) -> Error:
 			return SettingsStore.save_world(id, data)
 		"city":
 			return SettingsStore.save_city(id, data)
+		"fest":
+			return SettingsStore.save_world_festivals(id, data)
 		"phen":
 			return SettingsStore.save_phenomena(id, data)
 		"loc":
@@ -499,7 +575,7 @@ func _doc_exists(key: String) -> bool:
 	if id.is_empty():
 		return false
 	match _kind(key):
-		"world", "phen":
+		"world", "phen", "fest":
 			return SettingsStore.list_world_ids().has(id)
 		"city":
 			return SettingsStore.list_city_ids().has(id)
@@ -516,6 +592,8 @@ func _doc_label(key: String) -> String:
 		"city":
 			var name := _zh_name("cities", id)
 			return UiText.f("城市 %s", [UiText.f(FMT_ID_NAME, [id, name]) if not name.is_empty() else id])
+		"fest":
+			return UiText.f("节日列表 %s", [id])
 		"phen":
 			return UiText.f("现象模板 %s", [id])
 	return UiText.f("本地化 %s", [SettingsStore.language_display_name(id)])
@@ -554,11 +632,13 @@ func _dirty_keys() -> Array:
 ## 当前页正在编辑的文档；没有返回空串。
 func _tab_doc_key(tab: int) -> String:
 	match tab:
-		0, 3:
+		0, 2, 5:
 			return "world:" + current_world_id
 		1:
 			return "city:" + current_city_id
-		2:
+		3:
+			return "fest:" + fest_world_id
+		4:
 			return "phen:" + phen_world_id
 	return "loc:" + _loc_lang
 
@@ -698,6 +778,8 @@ func _refresh_worlds() -> void:
 		world_pick.set_item_disabled(0, true)
 	_refresh_map_worlds()
 	_refresh_phen_worlds()
+	_refresh_cal_picks()
+	_refresh_fest_worlds()
 
 
 func _select_world(id: String) -> void:
@@ -888,7 +970,7 @@ func _select_city(id: String) -> void:
 
 func _form_controls() -> Array:
 	return [world_ref_pick, name_edit, long_spin, lati_spin, alti_spin, timez_spin,
-			times_pick, calendar_pick, wall_add_btn, effect_add_btn]
+			times_pick, calendar_pick, alt_pick, wall_add_btn, effect_add_btn]
 
 
 func _set_city_form_enabled(enabled: bool) -> void:
@@ -947,6 +1029,7 @@ func _on_city_world_ref(index: int) -> void:
 	if current_city.is_empty():
 		return
 	current_city["world"] = str(world_ref_pick.get_item_metadata(index))
+	# 世界换了：可用的历法/节日列表都变了——失效的分配会被保存口径与运行期过滤掉
 	_rebuild_system_picks()
 	_update_geo_inputs()
 	_refresh_map_cities()  # 地图页按“所属世界”列城市
@@ -961,6 +1044,35 @@ func _rebuild_system_picks() -> void:
 			str(current_city.get("times", "")), UiText.t("分钟"))
 	_fill_system_pick(calendar_pick, w.get("base_dates", []), UiText.t("（未指定 → 公历）"),
 			str(current_city.get("calendar", "")), UiText.t("天"))
+	_fill_system_pick(alt_pick, w.get("base_dates", []), UiText.t("（不使用）"),
+			str(current_city.get("calendar_alt", "")), UiText.t("天"))
+	_rebuild_fest_boxes()
+
+
+## 城市页节日列表勾选（批C：多选分配；列表来自所属世界的 festivals 文件）。
+func _rebuild_fest_boxes() -> void:
+	_clear_children(fest_boxes)
+	var wid: String = str(current_city.get("world", ""))
+	if wid == "" or not world_ids.has(wid):
+		return
+	var lists: Dictionary = SettingsStore.load_world_festivals(wid).get("lists", {})
+	var ids: Array = lists.keys()
+	ids.sort()
+	var assigned: Array = current_city.get("festivals", [])
+	for lid in ids:
+		var box := CheckBox.new()
+		box.text = "%s（%d）" % [str(lid), (lists[lid] as Array).size()]
+		box.button_pressed = assigned.has(str(lid))
+		box.toggled.connect(func(pressed: bool) -> void:
+			if _form_syncing or current_city.is_empty():
+				return
+			var arr: Array = current_city.get("festivals", [])
+			if pressed and not arr.has(str(lid)):
+				arr.append(str(lid))
+			elif not pressed and arr.has(str(lid)):
+				arr.erase(str(lid))
+			current_city["festivals"] = arr)
+		fest_boxes.add_child(box)
 
 
 func _fill_system_pick(pick: OptionButton, arr: Array, empty_label: String,
@@ -999,6 +1111,13 @@ func _on_calendar_picked(index: int) -> void:
 	if current_city.is_empty():
 		return
 	current_city["calendar"] = str(calendar_pick.get_item_metadata(index))
+
+
+## 副历法（批B/批C：双历显示；空 = 不使用）。
+func _on_alt_picked(index: int) -> void:
+	if current_city.is_empty():
+		return
+	current_city["calendar_alt"] = str(alt_pick.get_item_metadata(index))
 
 
 func _on_city_name_changed(text: String) -> void:
@@ -1095,6 +1214,512 @@ func _ensure_city_dict(field: String) -> Dictionary:
 	if not current_city.has(field) or typeof(current_city[field]) != TYPE_DICTIONARY:
 		current_city[field] = {}
 	return current_city[field]
+
+
+# ———————— 历法页（批C：历法定义在世界、城市只引用；与世界页共用同一份世界文档）——————
+
+## 规则历法的空骨架（切到「规则历法」类型时挂上；12 个月各 30 天起步）。
+const _DEFAULT_RULES := {
+	"anchor": {"y": 1, "m": 1, "d": 1, "g": {"y": 2000, "m": 1, "d": 1}},
+	"months": [
+		{"id": "m1", "days": 30}, {"id": "m2", "days": 30}, {"id": "m3", "days": 30},
+		{"id": "m4", "days": 30}, {"id": "m5", "days": 30}, {"id": "m6", "days": 30},
+		{"id": "m7", "days": 30}, {"id": "m8", "days": 30}, {"id": "m9", "days": 30},
+		{"id": "m10", "days": 30}, {"id": "m11", "days": 30}, {"id": "m12", "days": 30},
+	],
+}
+
+
+func _refresh_cal_picks() -> void:
+	cal_world_pick.clear()
+	for id in world_ids:
+		var disp := _zh_name("worlds", id)
+		cal_world_pick.add_item(UiText.f(FMT_ID_NAME, [id, disp]) if not disp.is_empty() else id, 0)
+		cal_world_pick.set_item_metadata(cal_world_pick.item_count - 1, id)
+	for i in cal_world_pick.item_count:
+		if str(cal_world_pick.get_item_metadata(i)) == current_world_id:
+			cal_world_pick.select(i)
+			break
+	_rebuild_cal_form()
+
+
+func _cal_entry() -> Dictionary:
+	var arr: Array = current_world.get("base_dates", [])
+	if cal_entry_idx < 0 or cal_entry_idx >= arr.size():
+		return {}
+	return arr[cal_entry_idx]
+
+
+func _rebuild_cal_entry_pick() -> void:
+	cal_entry_pick.clear()
+	var arr: Array = current_world.get("base_dates", [])
+	for i in arr.size():
+		var e: Dictionary = arr[i]
+		var kind := UiText.t("规则历法") if e.has("rules") else UiText.t("公历锚定")
+		cal_entry_pick.add_item("%s（%s）" % [str(e.get("id", "")), kind], 0)
+		cal_entry_pick.set_item_metadata(i, i)
+	if cal_entry_idx >= 0 and cal_entry_idx < arr.size():
+		cal_entry_pick.select(cal_entry_idx)
+
+
+func _select_cal_entry(idx: int) -> void:
+	cal_entry_idx = idx
+	_rebuild_cal_entry_pick()
+	_rebuild_cal_form()
+
+
+func _rebuild_cal_form() -> void:
+	_cal_syncing = true
+	var e := _cal_entry()
+	var has := not e.is_empty()
+	cal_id_edit.editable = has
+	cal_offset_spin.editable = has
+	for s: SpinBox in [cal_ay_spin, cal_am_spin, cal_ad_spin, cal_gy_spin, cal_gm_spin, cal_gd_spin]:
+		s.editable = has
+	cal_month_add.disabled = not has
+	cal_insert_add.disabled = not has
+	cal_del_btn.disabled = not has
+	if has:
+		cal_id_edit.text = str(e.get("id", ""))
+		cal_offset_spin.set_value_no_signal(float(int(e.get("offset_days", 0))))
+		var rules = e.get("rules", null)
+		var is_rules: bool = typeof(rules) == TYPE_DICTIONARY
+		cal_kind_pick.clear()
+		cal_kind_pick.add_item(UiText.t("公历锚定（差天数）"), 0)
+		cal_kind_pick.add_item(UiText.t("规则历法（月表/插入月）"), 0)
+		cal_kind_pick.select(1 if is_rules else 0)
+		cal_offset_row.visible = not is_rules
+		cal_anchor_row.visible = is_rules
+		cal_months_section.visible = is_rules
+		cal_inserts_section.visible = is_rules
+		if is_rules:
+			var r: Dictionary = rules
+			var an: Dictionary = r.get("anchor", {})
+			var g: Dictionary = an.get("g", {})
+			cal_ay_spin.set_value_no_signal(float(int(an.get("y", 1))))
+			cal_am_spin.set_value_no_signal(float(int(an.get("m", 1))))
+			cal_ad_spin.set_value_no_signal(float(int(an.get("d", 1))))
+			cal_gy_spin.set_value_no_signal(float(int(g.get("y", int(an.get("y", 1))))))
+			cal_gm_spin.set_value_no_signal(float(int(g.get("m", int(an.get("m", 1))))))
+			cal_gd_spin.set_value_no_signal(float(int(g.get("d", int(an.get("d", 1))))))
+			_rebuild_cal_month_rows()
+			_rebuild_cal_insert_rows()
+	else:
+		cal_id_edit.text = ""
+	_cal_syncing = false
+	_update_cal_validity()
+
+
+func _rebuild_cal_month_rows() -> void:
+	_clear_children(cal_month_rows)
+	var months: Array = _cal_entry().get("rules", {}).get("months", [])
+	for m in months:
+		var md: Dictionary = m
+		cal_month_rows.add_child(_make_cal_spec_row("id", str(md.get("id", "")), md.get("days", 0),
+			func(t: String) -> void:
+				md["id"] = t
+				_on_cal_touched(),
+			func(v) -> void:
+				if v != null:
+					md["days"] = v
+				_on_cal_touched(),
+			func() -> void:
+				months.erase(md)
+				_rebuild_cal_month_rows()
+				_update_cal_validity()))
+
+
+func _rebuild_cal_insert_rows() -> void:
+	_clear_children(cal_insert_rows)
+	var inserts: Array = _cal_entry().get("rules", {}).get("inserts", [])
+	for ins in inserts:
+		var insd: Dictionary = ins
+		cal_insert_rows.add_child(_make_cal_insert_row(insd,
+			func() -> void:
+				inserts.erase(insd)
+				_rebuild_cal_insert_rows()
+				_update_cal_validity()))
+
+
+## 天数写法行（月份用）：id 输入 + 紧凑语法天数输入 + 删除。
+func _make_cal_spec_row(id_ph: String, id_text: String, spec, on_id: Callable,
+		on_spec: Callable, on_remove: Callable) -> HBoxContainer:
+	var box := HBoxContainer.new()
+	var id_edit := LineEdit.new()
+	id_edit.text = id_text
+	id_edit.placeholder_text = id_ph
+	id_edit.custom_minimum_size = Vector2(130, 0)
+	id_edit.text_changed.connect(func(t: String) -> void: on_id.call(t))
+	var days_edit := LineEdit.new()
+	days_edit.text = _spec_to_text(spec)
+	days_edit.placeholder_text = "30 ｜ seq 10226 30,29,… ｜ expr …"
+	days_edit.custom_minimum_size = Vector2(340, 0)
+	days_edit.text_changed.connect(func(t: String) -> void: on_spec.call(_text_to_spec(t)))
+	var del := Button.new()
+	del.text = "✕"
+	del.pressed.connect(on_remove)
+	box.add_child(id_edit)
+	box.add_child(days_edit)
+	box.add_child(del)
+	return box
+
+
+func _make_cal_insert_row(ins: Dictionary, on_remove: Callable) -> HBoxContainer:
+	var box := HBoxContainer.new()
+	for cfg: Array in [["after", str(ins.get("after", "")), 110.0],
+			["id", str(ins.get("id", "")), 110.0], ["when", str(ins.get("when", "1")), 150.0]]:
+		var edit := LineEdit.new()
+		edit.text = str(cfg[1])
+		edit.placeholder_text = str(cfg[0])
+		edit.custom_minimum_size = Vector2(int(cfg[2]), 0)
+		var k := str(cfg[0])
+		edit.text_changed.connect(func(t: String) -> void:
+			ins[k] = t
+			_on_cal_touched())
+		box.add_child(edit)
+	var days_edit := LineEdit.new()
+	days_edit.text = _spec_to_text(ins.get("days", 0))
+	days_edit.placeholder_text = "30 ｜ seq … ｜ expr …（0 = 缺席）"
+	days_edit.custom_minimum_size = Vector2(240, 0)
+	days_edit.text_changed.connect(func(t: String) -> void:
+		var v = _text_to_spec(t)
+		if v != null:
+			ins["days"] = v
+		_on_cal_touched())
+	var del := Button.new()
+	del.text = "✕"
+	del.pressed.connect(on_remove)
+	box.add_child(days_edit)
+	box.add_child(del)
+	return box
+
+
+## 天数三写法 ↔ 紧凑文本（非法输入返回 null，行内保留旧值）。
+static func _spec_to_text(spec) -> String:
+	if typeof(spec) == TYPE_INT or typeof(spec) == TYPE_FLOAT:
+		return str(int(spec))
+	if typeof(spec) == TYPE_DICTIONARY:
+		var d: Dictionary = spec
+		if d.has("seq"):
+			var nums := PackedStringArray()
+			for x in d["seq"]:
+				nums.append(str(int(x)))
+			return "seq %d %s" % [int(d.get("from", 0)), ",".join(nums)]
+		if d.has("expr"):
+			return "expr " + str(d["expr"])
+	return ""
+
+
+static func _text_to_spec(t: String):
+	t = t.strip_edges()
+	if t.is_empty():
+		return null
+	if t.begins_with("seq"):
+		var parts := t.substr(3).strip_edges().split(" ", false, 1)
+		if parts.size() != 2 or not parts[0].is_valid_int():
+			return null
+		var seq: Array = []
+		for s in parts[1].split(","):
+			var sv := s.strip_edges()
+			if not sv.is_valid_int():
+				return null
+			seq.append(int(sv))
+		if seq.is_empty():
+			return null
+		return {"seq": seq, "from": int(parts[0])}
+	if t.begins_with("expr"):
+		var e := t.substr(4).strip_edges()
+		return {"expr": e} if not e.is_empty() else null
+	if t.is_valid_int() and int(t) >= 0:
+		return int(t)
+	return null
+
+
+## 行内编辑的轻量反馈：只刷校验标签，不重建行（保持输入焦点）。
+func _on_cal_touched() -> void:
+	_update_cal_validity()
+
+
+func _update_cal_validity() -> void:
+	var e := _cal_entry()
+	if e.is_empty() or not e.has("rules"):
+		cal_validity.text = ""
+		return
+	var norm := CalendarRules.normalize(e["rules"])
+	if norm.is_empty():
+		cal_validity.text = UiText.t("✗ 规则非法——检查锚日、月表 id、from 与表达式（详情见输出面板）")
+		return
+	var ylen := CalendarRules.days_in_year(norm, int(norm.anchor.y))
+	cal_validity.text = UiText.f("✓ 合法——锚年 %d 天（19 年周期均值 %.2f）",
+			[ylen, CalendarRules._mean_year_len(norm)])
+
+
+func _on_cal_world_picked(index: int) -> void:
+	_on_world_picked(index)  # 与世界页同一份文档
+
+
+func _on_cal_entry_picked(index: int) -> void:
+	_select_cal_entry(int(cal_entry_pick.get_item_metadata(index)))
+
+
+func _on_cal_add() -> void:
+	if current_world.is_empty():
+		return
+	current_world["base_dates"].append({
+		"id": "cal%d" % (current_world["base_dates"].size() + 1), "offset_days": 0,
+	})
+	_select_cal_entry(current_world["base_dates"].size() - 1)
+
+
+func _on_cal_del() -> void:
+	var e := _cal_entry()
+	if e.is_empty():
+		return
+	current_world["base_dates"].erase(e)
+	cal_entry_idx = -1
+	_rebuild_cal_entry_pick()
+	_rebuild_cal_form()
+
+
+func _on_cal_id_changed(t: String) -> void:
+	if _cal_syncing:
+		return
+	var e := _cal_entry()
+	if e.is_empty():
+		return
+	e["id"] = t
+	_rebuild_cal_entry_pick()
+
+
+func _on_cal_kind_picked(index: int) -> void:
+	if _cal_syncing:
+		return
+	var e := _cal_entry()
+	if e.is_empty():
+		return
+	if index == 1:
+		if not e.has("rules"):
+			e["rules"] = _DEFAULT_RULES.duplicate(true)
+	else:
+		e.erase("rules")
+	_rebuild_cal_form()
+
+
+func _on_cal_offset_changed(v: float) -> void:
+	if _cal_syncing:
+		return
+	var e := _cal_entry()
+	if e.is_empty():
+		return
+	e["offset_days"] = int(v)
+
+
+func _on_cal_anchor_changed() -> void:
+	if _cal_syncing:
+		return
+	var r: Dictionary = _cal_entry().get("rules", {})
+	if r.is_empty():
+		return
+	var an: Dictionary = r.get("anchor", {})
+	an["y"] = int(cal_ay_spin.value)
+	an["m"] = int(cal_am_spin.value)
+	an["d"] = int(cal_ad_spin.value)
+	an["g"] = {"y": int(cal_gy_spin.value), "m": int(cal_gm_spin.value), "d": int(cal_gd_spin.value)}
+	r["anchor"] = an
+	_update_cal_validity()
+
+
+func _on_cal_month_add() -> void:
+	var r: Dictionary = _cal_entry().get("rules", {})
+	if r.is_empty():
+		return
+	if not r.has("months"):
+		r["months"] = []
+	r["months"].append({"id": "m%d" % (r["months"].size() + 1), "days": 30})
+	_rebuild_cal_month_rows()
+	_update_cal_validity()
+
+
+func _on_cal_insert_add() -> void:
+	var r: Dictionary = _cal_entry().get("rules", {})
+	if r.is_empty():
+		return
+	if not r.has("inserts"):
+		r["inserts"] = []
+	var months: Array = r.get("months", [])
+	var after := str(months[0].get("id", "")) if not months.is_empty() else ""
+	r["inserts"].append({"after": after, "id": "ins%d" % (r["inserts"].size() + 1), "when": "1", "days": 1})
+	_rebuild_cal_insert_rows()
+	_update_cal_validity()
+
+
+# ———————— 节日页（批C：列表定义在世界、城市多选分配——香港双节日模式）——————
+
+func _refresh_fest_worlds() -> void:
+	fest_world_pick.clear()
+	for id in world_ids:
+		var disp := _zh_name("worlds", id)
+		fest_world_pick.add_item(UiText.f(FMT_ID_NAME, [id, disp]) if not disp.is_empty() else id, 0)
+		fest_world_pick.set_item_metadata(fest_world_pick.item_count - 1, id)
+	if fest_world_id == "" and not world_ids.is_empty():
+		fest_world_id = world_ids[0]
+	for i in fest_world_pick.item_count:
+		if str(fest_world_pick.get_item_metadata(i)) == fest_world_id:
+			fest_world_pick.select(i)
+			break
+
+
+func _select_fest_world(id: String) -> void:
+	_stash_open("fest:" + fest_world_id, fest_data)
+	fest_world_id = id
+	fest_list_id = ""
+	var key := "fest:" + id
+	if id == "":
+		fest_data = {}
+	elif _stash.has(key):
+		fest_data = _stash[key]
+		_stash.erase(key)
+	else:
+		fest_data = _load_doc(key)
+		_snapshot(key, fest_data)
+	_refresh_fest_worlds()
+	_refresh_fest_lists()
+
+
+func _refresh_fest_lists() -> void:
+	_fest_syncing = true
+	fest_list_pick.clear()
+	var lists: Dictionary = fest_data.get("lists", {})
+	var ids: Array = lists.keys()
+	ids.sort()
+	for lid in ids:
+		var n: int = (lists[lid] as Array).size()
+		fest_list_pick.add_item("%s（%d）" % [str(lid), n], 0)
+		fest_list_pick.set_item_metadata(fest_list_pick.item_count - 1, str(lid))
+	if not ids.has(fest_list_id):
+		fest_list_id = str(ids[0]) if not ids.is_empty() else ""
+	for i in fest_list_pick.item_count:
+		if str(fest_list_pick.get_item_metadata(i)) == fest_list_id:
+			fest_list_pick.select(i)
+			break
+	_fest_syncing = false
+	_rebuild_fest_entries()
+
+
+func _rebuild_fest_entries() -> void:
+	_clear_children(fest_entry_rows)
+	fest_list_id_edit.text = fest_list_id
+	if fest_list_id == "":
+		return
+	var entries: Array = fest_data.get("lists", {}).get(fest_list_id, [])
+	for e in entries:
+		var ed: Dictionary = e
+		fest_entry_rows.add_child(_make_fest_row(ed,
+			func() -> void:
+				entries.erase(ed)
+				_refresh_fest_lists()))
+
+
+func _make_fest_row(e: Dictionary, on_remove: Callable) -> HBoxContainer:
+	var box := HBoxContainer.new()
+	for cfg: Array in [["id", str(e.get("id", "")), 150.0, "id"],
+			["cal", str(e.get("cal", "")), 120.0, "cal"],
+			["mid", str(e.get("mid", "")), 120.0, "月id/插入月id"]]:
+		var edit := LineEdit.new()
+		edit.text = str(cfg[1])
+		edit.placeholder_text = str(cfg[3])
+		edit.custom_minimum_size = Vector2(int(cfg[2]), 0)
+		var k := str(cfg[0])
+		edit.text_changed.connect(func(t: String) -> void: e[k] = t)
+		box.add_child(edit)
+	var d_spin := SpinBox.new()
+	d_spin.min_value = 1
+	d_spin.max_value = 999
+	d_spin.step = 1
+	d_spin.value = float(int(e.get("d", 1)))
+	d_spin.custom_minimum_size = Vector2(70, 0)
+	d_spin.value_changed.connect(func(v: float) -> void: e["d"] = int(v))
+	var del := Button.new()
+	del.text = "✕"
+	del.pressed.connect(on_remove)
+	box.add_child(d_spin)
+	box.add_child(del)
+	return box
+
+
+func _on_fest_world_picked(index: int) -> void:
+	_select_fest_world(str(fest_world_pick.get_item_metadata(index)))
+
+
+func _on_fest_list_picked(index: int) -> void:
+	if _fest_syncing:
+		return
+	fest_list_id = str(fest_list_pick.get_item_metadata(index))
+	_rebuild_fest_entries()
+
+
+func _on_fest_add() -> void:
+	if fest_world_id == "":
+		return
+	var lists: Dictionary = fest_data.get("lists", {})
+	var lid := "list"
+	var k := 1
+	while lists.has(lid):
+		k += 1
+		lid = "list%d" % k
+	lists[lid] = []
+	fest_data["lists"] = lists
+	fest_list_id = lid
+	_refresh_fest_lists()
+
+
+func _on_fest_del() -> void:
+	if fest_list_id == "":
+		return
+	fest_data.get("lists", {}).erase(fest_list_id)
+	fest_list_id = ""
+	_refresh_fest_lists()
+
+
+func _on_fest_list_id_changed(t: String) -> void:
+	if fest_list_id == "" or t.is_empty() or t == fest_list_id:
+		return
+	var lists: Dictionary = fest_data.get("lists", {})
+	if lists.has(t) or not lists.has(fest_list_id):
+		return
+	lists[t] = lists[fest_list_id]
+	lists.erase(fest_list_id)
+	fest_list_id = t
+	_fest_syncing = true
+	_refresh_fest_lists()
+	_fest_syncing = false
+
+
+func _on_fest_entry_add() -> void:
+	if fest_list_id == "":
+		return
+	var lists: Dictionary = fest_data.get("lists", {})
+	if not lists.has(fest_list_id):
+		lists[fest_list_id] = []
+	var first_cal := ""
+	var arr: Array = SettingsStore.load_world(fest_world_id).get("base_dates", [])
+	if not arr.is_empty():
+		first_cal = str(arr[0].get("id", ""))
+	lists[fest_list_id].append({"id": "", "cal": first_cal, "mid": "", "d": 1})
+	_rebuild_fest_entries()
+
+
+func _save_fest_tab() -> void:
+	if fest_world_id.is_empty():
+		_set_status(UiText.t("没有可保存的世界节日"))
+		return
+	var wid := fest_world_id
+	if not _save_key("fest:" + wid):
+		return
+	_save_zh_names_if_dirty()
+	_refresh_fest_worlds()
+	_select_fest_world(wid)
+	_set_status(UiText.f("已保存 Worlds/%s.festivals.json 与本地化", [wid]))
 
 
 # ———————— 本地化页（每语言一份数据：Localization/<语言>.yaml + 语言定义 .json）———————
@@ -1297,11 +1922,16 @@ func _on_save() -> void:
 		1:
 			_save_city_tab()
 		2:
-			_save_phen_tab()
+			# 历法页与世界页共用同一份世界文档（base_dates[].rules 就在世界 JSON 里）
+			_save_world_tab()
 		3:
+			_save_fest_tab()
+		4:
+			_save_phen_tab()
+		5:
 			# 地图配置是当前世界文档的一部分（与「世界」页共用同一份草稿）；城市定点则点击即存
 			_save_world_tab()
-		4:
+		6:
 			_save_loc_tab()
 
 
@@ -1413,6 +2043,7 @@ func _save_all() -> bool:
 	_select_world(current_world_id)
 	_refresh_cities()
 	_select_city(current_city_id)
+	_select_fest_world(fest_world_id)
 	_refresh_phen_worlds()
 	_select_phen_world(phen_world_id)
 	_refresh_loc_languages()
@@ -2713,6 +3344,10 @@ func _on_city_export(dir: String) -> void:
 		if FileAccess.file_exists(phen):
 			ok = _copy_file(SettingsStore.os_path(phen),
 					root_dir.path_join("Worlds").path_join(wid + ".phenomena.json")) and ok
+		var fest_p := SettingsStore.festivals_path(wid)
+		if FileAccess.file_exists(fest_p):
+			ok = _copy_file(SettingsStore.os_path(fest_p),
+					root_dir.path_join("Worlds").path_join(wid + ".festivals.json")) and ok
 		# 数据根 Maps/<世界>/ 的参考图（导入复制的图存的是相对路径，必须一起走）
 		var map_dir := SettingsStore.os_path(SettingsStore.maps_dir()).path_join(wid)
 		if DirAccess.dir_exists_absolute(map_dir):
@@ -2744,6 +3379,8 @@ func _doc_rel(key: String) -> String:
 			return "Worlds/%s.json" % _id(key)
 		"city":
 			return "Cities/%s.json" % _id(key)
+		"fest":
+			return "Worlds/%s.festivals.json" % _id(key)
 		"phen":
 			return "Worlds/%s.phenomena.json" % _id(key)
 	return "Localization/%s.yaml" % _id(key)
@@ -2779,19 +3416,32 @@ func _on_city_export_ffw(path: String) -> void:
 		var phen_p := SettingsStore.phenomena_path(wid)
 		if FileAccess.file_exists(phen_p):
 			files["Worlds/%s.phenomena.json" % wid] = _read_bytes(phen_p)
+		var fest_p := SettingsStore.festivals_path(wid)
+		if FileAccess.file_exists(fest_p):
+			files["Worlds/%s.festivals.json" % wid] = _read_bytes(fest_p)
 		var map_dir := SettingsStore.maps_dir().path_join(wid)
 		var msrc := DirAccess.open(SettingsStore.os_path(map_dir))
 		if msrc != null:
 			for f in msrc.get_files():
 				files["Maps/%s/%s" % [wid, f]] = _read_bytes(map_dir.path_join(str(f)))
-	# 语言文件：每个语言只带与本次导出内容相关的键（cities/worlds/phenomena 组）
+	# 节日名（批C）：城市分配到的列表里的节日 id 集合
+	var fest_ids := PackedStringArray()
+	for e in SettingsStore.festivals_for_city(current_city):
+		fest_ids.append(str(e["id"]))
+	# 语言文件：每个语言只带与本次导出内容相关的键（cities/worlds/phenomena/festivals 组）
 	var langs := SettingsStore.list_languages()
 	for lang in langs:
 		var merged := SettingsStore.load_language_merged(lang)
 		var out := {}
-		for pair in [["cities", id], ["worlds", wid], ["phenomena", ""]]:
-			var group: String = pair[0]
-			var keys := PackedStringArray([pair[1]]) if pair[1] != "" else phen_ids
+		for pair: Array in [["cities", id], ["worlds", wid], ["phenomena", ""], ["festivals", ""]]:
+			var group: String = str(pair[0])
+			var keys := PackedStringArray()
+			if str(pair[1]) != "":
+				keys.append(str(pair[1]))
+			elif group == "phenomena":
+				keys = phen_ids
+			elif group == "festivals":
+				keys = fest_ids
 			var entries: Dictionary = merged.get(group, {})
 			var sub := {}
 			for k in keys:

@@ -354,9 +354,19 @@ size_flags_horizontal = 3
 custom_minimum_size = Vector2(120, 0)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
-text = "历法 calendar"
+text = "历法基准 calendar"
 
 [node name="CalendarPick" type="OptionButton" parent="Root/Column/Tabs/CityTab/Scroll/Form/SystemRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="AltKey" type="Label" parent="Root/Column/Tabs/CityTab/Scroll/Form/SystemRow"]
+custom_minimum_size = Vector2(120, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "副历法 calendar_alt"
+
+[node name="AltPick" type="OptionButton" parent="Root/Column/Tabs/CityTab/Scroll/Form/SystemRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 
@@ -393,6 +403,257 @@ theme_override_constants/separation = 4
 [node name="AddBtn" type="Button" parent="Root/Column/Tabs/CityTab/Scroll/Form/EffectSection"]
 layout_mode = 2
 text = "＋ 添加气象效果"
+
+[node name="FestSection" type="VBoxContainer" parent="Root/Column/Tabs/CityTab/Scroll/Form"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Title" type="Label" parent="Root/Column/Tabs/CityTab/Scroll/Form/FestSection"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "节日列表 festivals —— 可多选分配（地方节日与世界通用节日并存；名称走 festivals.<id>）"
+
+[node name="Boxes" type="VBoxContainer" parent="Root/Column/Tabs/CityTab/Scroll/Form/FestSection"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="CalTab" type="VBoxContainer" parent="Root/Column/Tabs"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="CalTop" type="HBoxContainer" parent="Root/Column/Tabs/CalTab"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="CalWorldPick" type="OptionButton" parent="Root/Column/Tabs/CalTab/CalTop"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="CalEntryPick" type="OptionButton" parent="Root/Column/Tabs/CalTab/CalTop"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="CalAddBtn" type="Button" parent="Root/Column/Tabs/CalTab/CalTop"]
+layout_mode = 2
+text = "＋ 新历法"
+
+[node name="CalDelBtn" type="Button" parent="Root/Column/Tabs/CalTab/CalTop"]
+layout_mode = 2
+text = "✕ 删除"
+
+[node name="CalScroll" type="ScrollContainer" parent="Root/Column/Tabs/CalTab"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="CalForm" type="VBoxContainer" parent="Root/Column/Tabs/CalTab/CalScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 6
+
+[node name="CalIdRow" type="HBoxContainer" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="CalIdKey" type="Label" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalIdRow"]
+custom_minimum_size = Vector2(150, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "历法 id（城市引用）"
+
+[node name="CalIdEdit" type="LineEdit" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalIdRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="CalKindRow" type="HBoxContainer" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="CalKindKey" type="Label" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalKindRow"]
+custom_minimum_size = Vector2(150, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "历法类型"
+
+[node name="CalKindPick" type="OptionButton" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalKindRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="CalOffsetRow" type="HBoxContainer" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="CalOffsetKey" type="Label" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalOffsetRow"]
+custom_minimum_size = Vector2(150, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "差天数（公历条目）"
+
+[node name="CalOffsetSpin" type="SpinBox" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalOffsetRow"]
+custom_minimum_size = Vector2(150, 0)
+layout_mode = 2
+min_value = -3650000.0
+max_value = 3650000.0
+step = 1.0
+
+[node name="CalAnchorRow" type="HBoxContainer" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="CalAnchorKey" type="Label" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalAnchorRow"]
+custom_minimum_size = Vector2(150, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "锚日 y/m/d ← 公历 g"
+
+[node name="CalAySpin" type="SpinBox" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalAnchorRow"]
+custom_minimum_size = Vector2(110, 0)
+layout_mode = 2
+min_value = -100000000.0
+max_value = 100000000.0
+step = 1.0
+
+[node name="CalAmSpin" type="SpinBox" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalAnchorRow"]
+custom_minimum_size = Vector2(64, 0)
+layout_mode = 2
+min_value = 1.0
+max_value = 999.0
+step = 1.0
+
+[node name="CalAdSpin" type="SpinBox" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalAnchorRow"]
+custom_minimum_size = Vector2(64, 0)
+layout_mode = 2
+min_value = 1.0
+max_value = 999.0
+step = 1.0
+
+[node name="CalGySpin" type="SpinBox" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalAnchorRow"]
+custom_minimum_size = Vector2(110, 0)
+layout_mode = 2
+min_value = -100000000.0
+max_value = 100000000.0
+step = 1.0
+
+[node name="CalGmSpin" type="SpinBox" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalAnchorRow"]
+custom_minimum_size = Vector2(64, 0)
+layout_mode = 2
+min_value = 1.0
+max_value = 12.0
+step = 1.0
+
+[node name="CalGdSpin" type="SpinBox" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalAnchorRow"]
+custom_minimum_size = Vector2(64, 0)
+layout_mode = 2
+min_value = 1.0
+max_value = 31.0
+step = 1.0
+
+[node name="CalMonthsSection" type="VBoxContainer" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Title" type="Label" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalMonthsSection"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "月份表 —— 天数写法：30 ｜ seq 10226 30,29,30,…（from 年起按年轮换）｜ expr <表达式，变量 y/a/i/m/gy>"
+
+[node name="Rows" type="VBoxContainer" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalMonthsSection"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="AddBtn" type="Button" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalMonthsSection"]
+layout_mode = 2
+text = "＋ 添加月份"
+
+[node name="CalInsertsSection" type="VBoxContainer" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Title" type="Label" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalInsertsSection"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "插入月（闰日/闰月）—— after 指向前声明的 id；when 表达式缺省恒真；days 同月份写法（0 = 缺席）"
+
+[node name="Rows" type="VBoxContainer" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalInsertsSection"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="AddBtn" type="Button" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalInsertsSection"]
+layout_mode = 2
+text = "＋ 添加插入月"
+
+[node name="CalValidity" type="Label" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.9, 0.62, 0.4, 1)
+text = ""
+
+[node name="FestTab" type="VBoxContainer" parent="Root/Column/Tabs"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="FestTop" type="HBoxContainer" parent="Root/Column/Tabs/FestTab"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="FestWorldPick" type="OptionButton" parent="Root/Column/Tabs/FestTab/FestTop"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="FestListPick" type="OptionButton" parent="Root/Column/Tabs/FestTab/FestTop"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="FestAddBtn" type="Button" parent="Root/Column/Tabs/FestTab/FestTop"]
+layout_mode = 2
+text = "＋ 新列表"
+
+[node name="FestDelBtn" type="Button" parent="Root/Column/Tabs/FestTab/FestTop"]
+layout_mode = 2
+text = "✕ 删除列表"
+
+[node name="FestScroll" type="ScrollContainer" parent="Root/Column/Tabs/FestTab"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="FestForm" type="VBoxContainer" parent="Root/Column/Tabs/FestTab/FestScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 6
+
+[node name="FestListIdRow" type="HBoxContainer" parent="Root/Column/Tabs/FestTab/FestScroll/FestForm"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="FestListIdKey" type="Label" parent="Root/Column/Tabs/FestTab/FestScroll/FestForm/FestListIdRow"]
+custom_minimum_size = Vector2(150, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "列表 id（城市多选分配）"
+
+[node name="FestListIdEdit" type="LineEdit" parent="Root/Column/Tabs/FestTab/FestScroll/FestForm/FestListIdRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="FestEntrySection" type="VBoxContainer" parent="Root/Column/Tabs/FestTab/FestScroll/FestForm"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Title" type="Label" parent="Root/Column/Tabs/FestTab/FestScroll/FestForm/FestEntrySection"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "节日条目 —— cal=该世界的历法 id；mid=月份/插入月 id（闰日也可设节）；名称走 festivals.<id>"
+
+[node name="Rows" type="VBoxContainer" parent="Root/Column/Tabs/FestTab/FestScroll/FestForm/FestEntrySection"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="AddBtn" type="Button" parent="Root/Column/Tabs/FestTab/FestScroll/FestForm/FestEntrySection"]
+layout_mode = 2
+text = "＋ 添加节日"
+
+[node name="FestHint" type="Label" parent="Root/Column/Tabs/FestTab/FestScroll/FestForm"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.55, 0.62, 0.72, 1)
+text = "列表保存在 Worlds/<世界>.festivals.json；城市页可多选分配——同一节日可因地区挂在不同历法（伏日：南桂正阳历6/1、西北桂正阴历6/1），类似中国香港的中英双节日模式。"
 
 [node name="PhenTab" type="VBoxContainer" parent="Root/Column/Tabs"]
 layout_mode = 2

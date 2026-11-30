@@ -484,6 +484,8 @@ func _init() -> void:
 	_run_calendar_b_section()
 	# —— 23. 批C 前置：绝对周期（星期/日柱）、远年锚定、日期格式模板 ——
 	_run_cycles_section()
+	# —— 24. 批C：节日系统（列表文件/城市多选并集/双历轨道比对）——
+	_run_fest_section()
 	_finish()
 
 
@@ -830,6 +832,51 @@ func _run_cycles_section() -> void:
 	_check(AbsoluteCycles.format_date("{未知} {m}", 1, 2, 3, "", "", "") == "{未知} 2",
 			"未知占位符原样保留")
 	_check(str(SettingsStore.PREFS_DEFAULTS.get("date_format", "")) != "", "偏好含 date_format 默认")
+
+
+## 24. 节日系统数据层（临时数据根，用后即删）：列表读写/形状防御/城市多选并集/轨道比对。
+func _run_fest_section() -> void:
+	var root := "user://ff_selftest_fest"
+	OS.set_environment("FF_DATA_DIR", ProjectSettings.globalize_path(root))
+	DirAccess.make_dir_recursive_absolute(SettingsStore.worlds_dir())
+	_check(SettingsStore.save_world_festivals("festworld", {"lists": "x"}) == ERR_INVALID_DATA,
+			"节日文件形状防御（lists 非字典拒绝）")
+	var lists := {
+		"common": [
+			{"id": "shuinian", "cal": "tai", "mid": "m4", "d": 15},
+			{"id": "xinnian", "cal": "yang", "mid": "m1", "d": 1},
+			{"id": "runrije", "cal": "tai", "mid": "runri", "d": 2},
+		],
+		"west_local": [{"id": "furi_west", "cal": "tai", "mid": "m6", "d": 1}],
+	}
+	_check(SettingsStore.save_world_festivals("festworld", {"lists": lists}) == OK, "节日列表写入")
+	SettingsStore.save_world("festworld", {"seed": 1, "base_times": [], "base_dates": [
+		{"id": "tai", "offset_days": 0}, {"id": "yang", "offset_days": 0}]})
+	_check(SettingsStore.list_world_ids().has("festworld"), "世界清单不含 .festivals.json 且能读到世界")
+	_check(not SettingsStore.list_world_ids().has("festworld.festivals"), "附属文件不冒充世界")
+	# 城市多选分配：主历 tai + 副历 yang，挂两个列表 → 并集 3 条
+	var city_a := {"world": "festworld", "calendar": "tai", "calendar_alt": "yang",
+			"festivals": ["common", "west_local"]}
+	_check(SettingsStore.festivals_for_city(city_a).size() == 4, "双列表并集 4 条（common 3 + west_local 1）")
+	# 只挂主历的城市：common 里 yang 轨的节日不适用（不挂该历法就不庆祝）
+	var city_b := {"world": "festworld", "calendar": "tai", "calendar_alt": "", "festivals": ["common"]}
+	var got := SettingsStore.festivals_for_city(city_b)
+	_check(got.size() == 2, "未挂 yang 历法的城市剔除其节日（剩 2 条）")
+	var names := SettingsStore.festival_names_for_track(city_b, "tai", {"id": "m4", "d": 15}, "zh")
+	_check(names == ["shuinian"], "主历轨道节日命中（缺译文回退 id）")
+	_check(SettingsStore.festival_names_for_track(city_b, "yang", {"id": "m1", "d": 1}, "zh").is_empty(),
+			"另一轨道不串场")
+	var names_run := SettingsStore.festival_names_for_track(city_a, "tai", {"id": "runri", "d": 2}, "zh")
+	_check(names_run == ["runrije"], "闰日也能设节（mid = 插入月 id）")
+	var city_dup := {"world": "festworld", "calendar": "tai", "calendar_alt": "",
+			"festivals": ["common", "west_local", "common"]}
+	_check(SettingsStore.festivals_for_city(city_dup).size() == 3, "重复列表去重（先到先得）")
+	# 清理：恢复数据根指向开发目录
+	OS.set_environment("FF_DATA_DIR", "")
+	DirAccess.remove_absolute(root.path_join("Worlds/festworld.json"))
+	DirAccess.remove_absolute(root.path_join("Worlds/festworld.festivals.json"))
+	DirAccess.remove_absolute(root.path_join("Worlds"))
+	DirAccess.remove_absolute(root)
 
 
 ## 独立 Sakamoto（不引用被测模块）：0=周日 … 6=周六。

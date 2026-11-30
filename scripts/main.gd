@@ -571,11 +571,23 @@ func _update_status() -> void:
 	var cal_shown := str(ctx["cal_id"])
 	if str(ctx["alt_id"]) != "":
 		cal_shown += "／" + str(ctx["alt_id"])  # 副历法（批B 双历）
+	# 今日节日（批C：主/副历轨道各比对一次；节日只对城市实际挂有的历法生效）
+	var fest_names: Array = []
+	var ulang := str(prefs.get("ui_lang", "zh"))
+	fest_names.append_array(SettingsStore.festival_names_for_track(cd, str(ctx["cal_id"]), sim_date, ulang))
+	if not _cal_rules_alt.is_empty():
+		var adn := CalendarRules.day_from_unix(_cal_rules_alt, int(sim_unix))
+		var add := CalendarRules.day_to_date(_cal_rules_alt, adn)
+		fest_names.append_array(SettingsStore.festival_names_for_track(cd, str(_cal_alt_id),
+				{"id": str(add.id), "d": int(add.d)}, ulang))
+	var fest := ""
+	if not fest_names.is_empty():
+		fest = "　·　" + UiText.f("今日节日：%s", ["、".join(PackedStringArray(fest_names))])
 	status_label.text = UiText.f("城市：%s（%.1f°, %.1f°, %.0fm · 世界 %s · 历法 %s · 时间系统 %s · 时区 %+d 分）　·　数据：%s　·　机制：三层种子 + 月度确定性生成（雨日锁定/降水对账/距平零和/露点中介）%s%s", [
 		_city_label(climate.city_name), float(cd.long), float(cd.lati), float(cd.alti),
 		world_shown, cal_shown, UiText.t(str(ctx["times_id"])), int(cd.timez),
 		climate.source_path.get_file(), extra, skipped,
-	]) + data_warn
+	]) + fest + data_warn
 
 
 func _sky_bg_color() -> Color:
