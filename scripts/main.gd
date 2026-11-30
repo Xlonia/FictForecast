@@ -797,6 +797,10 @@ func _editor_running() -> bool:
 ## 打开设置编辑器（THX 惯例：独立进程）。开发环境带 --path 开编辑器场景；
 ## 导出版没有工程目录：spawn 自身并带 --ff-editor，让子进程自己变成编辑器（见 _ready 顶部）。
 func _open_settings_editor() -> void:
+	if OS.has_feature("web"):
+		status_label.text = UiText.t("网页版暂不支持设置编辑器（需独立进程）——数据请用桌面版编辑后随包携带")
+		return
+
 	if _editor_running():
 		status_label.text = UiText.t("设置编辑器已在运行（独立窗口）")
 		return

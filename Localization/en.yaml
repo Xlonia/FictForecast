@@ -403,3 +403,4 @@ ui:
   警告！目前历法与本世界的公转存在偏差：当前历法每年平均 %.2f 天，目标为 %.2f 天，相差 %.2f 天: WARNING! This calendar drifts from the world's orbit: it averages %.2f days/year, target %.2f days, off by %.2f days
   偏差提示：当前历法每年平均 %.2f 天，目标为 %.2f 天，相差 %.2f 天（缓慢漂移，是否如此由设定决定）: Drift notice: this calendar averages %.2f days/year, target %.2f days, off by %.2f days (slow drift — intentional if your setting says so)
   ✓ 与本世界公转一致（年均 %.2f 天）: ✓ Matches the world's orbit (average %.2f days/year)
+  网页版暂不支持设置编辑器（需独立进程）——数据请用桌面版编辑后随包携带: Web build does not support the settings editor (separate process required) — edit data in the desktop build and ship it with the package

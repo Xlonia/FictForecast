@@ -37,7 +37,7 @@ static func data_root() -> String:
 	if not env.is_empty():
 		return env
 	if _data_root.is_empty():
-		_data_root = "res://" if OS.has_feature("editor") \
+		_data_root = "res://" if OS.has_feature("editor") or OS.has_feature("web") \
 				else OS.get_executable_path().get_base_dir().path_join("data")
 	return _data_root
 
