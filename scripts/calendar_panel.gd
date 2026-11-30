@@ -190,7 +190,7 @@ func _rebuild_rules() -> void:
 		day_grid.add_child(pad)
 	var days: int = int(entry.days)
 	var cur_id := str(_current.get("id", ""))
-	var marks := _day_marks(cur_id if not cur_id.is_empty() else str(entry.id))
+	var marks := _day_marks(str(entry.id))  # 批H 修复：按显示条目取标记（导航时 _current 是残留值）
 	for d in range(1, days + 1):
 		var btn := _day_button(d,
 				int(_current.get("year", 0)) == _year and cur_id == str(entry.id)

@@ -424,7 +424,8 @@ func _today_festival_names() -> Array:
 
 
 ## 日历面板的节日下标来源（批复：翻月即推算）——按面板所示历法轨道过滤。
-func _festival_marks_for(cal_id: String, year: int, entry_id: String) -> Dictionary:
+## 签名注意：Callable.bind 把历法 id 追加在调用参数之后（year, entry_id 在前）。
+func _festival_marks_for(year: int, entry_id: String, cal_id: String) -> Dictionary:
 	var out := {}
 	if climate == null:
 		return out
@@ -434,7 +435,9 @@ func _festival_marks_for(cal_id: String, year: int, entry_id: String) -> Diction
 		if str(e["cal"]) != cal_id or str(e["mid"]) != entry_id:
 			continue
 		var n := SettingsStore.loc_text("festivals", str(e["id"]), ulang)
-		out[int(e["d"])] = n if not n.is_empty() else str(e["id"])
+		var name := n if not n.is_empty() else str(e["id"])
+		var dd := int(e["d"])
+		out[dd] = (str(out[dd]) + "、" + name) if out.has(dd) else name  # 同日多节日并列
 	return out
 
 
