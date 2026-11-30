@@ -349,8 +349,6 @@ ui:
   规则历法（月表/插入月）: Rule calendar (months/inserts)
   30 ｜ seq … ｜ expr …（0 = 缺席）: 30 | seq … | expr … (0 = absent)
   ✗ 规则非法——检查锚日、月表 id、from 与表达式（详情见输出面板）: ✗ Invalid rules — check anchor date, month ids, from, and expressions (details in output)
-  ✓ 合法——锚年 %d 天（19 年周期均值 %.2f）: ✓ Valid — anchor year %d days (19-year cycle mean %.2f)
-  月id/插入月id: month/insert id
   没有可保存的世界节日: No world festivals to save
   已保存 Worlds/%s.festivals.json 与本地化: Saved Worlds/%s.festivals.json and localization
   历法基准 calendar: 历法基准 calendar
@@ -402,3 +400,6 @@ ui:
   「%s」仍被引用——先解除引用（见引用列）再删除: '%s' is still referenced — remove references (see refs column) before deleting
   删除失败（%d）: Delete failed (%d)
   资源: Resources
+  警告！目前历法与本世界的公转存在偏差：当前历法每年平均 %.2f 天，目标为 %.2f 天，相差 %.2f 天: WARNING! This calendar drifts from the world's orbit: it averages %.2f days/year, target %.2f days, off by %.2f days
+  偏差提示：当前历法每年平均 %.2f 天，目标为 %.2f 天，相差 %.2f 天（缓慢漂移，是否如此由设定决定）: Drift notice: this calendar averages %.2f days/year, target %.2f days, off by %.2f days (slow drift — intentional if your setting says so)
+  ✓ 与本世界公转一致（年均 %.2f 天）: ✓ Matches the world's orbit (average %.2f days/year)

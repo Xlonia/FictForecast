@@ -1532,9 +1532,20 @@ func _update_cal_validity() -> void:
 	if norm.is_empty():
 		cal_validity.text = UiText.t("✗ 规则非法——检查锚日、月表 id、from 与表达式（详情见输出面板）")
 		return
-	var ylen := CalendarRules.days_in_year(norm, int(norm.anchor.y))
-	cal_validity.text = UiText.f("✓ 合法——锚年 %d 天（19 年周期均值 %.2f）",
-			[ylen, CalendarRules._mean_year_len(norm)])
+	var mean := CalendarRules._mean_year_len(norm)
+	# 公转偏差（批D 批复：只警告，不做可行性确认）——目标 = 世界伪公历（气候基准）的年均年长
+	var target := 365.2425
+	var cb := SettingsStore.get_climate_base(current_world)
+	if not cb.is_empty() and not (cb["rules"] as Dictionary).is_empty():
+		target = CalendarRules._mean_year_len(cb["rules"])
+	var dev := mean - target
+	var dev_abs := absf(dev)
+	if dev_abs > 1.0:
+		cal_validity.text = UiText.f("警告！目前历法与本世界的公转存在偏差：当前历法每年平均 %.2f 天，目标为 %.2f 天，相差 %.2f 天", [mean, target, dev])
+	elif dev_abs > 0.005:
+		cal_validity.text = UiText.f("偏差提示：当前历法每年平均 %.2f 天，目标为 %.2f 天，相差 %.2f 天（缓慢漂移，是否如此由设定决定）", [mean, target, dev])
+	else:
+		cal_validity.text = UiText.f("✓ 与本世界公转一致（年均 %.2f 天）", [mean])
 
 
 func _on_cal_world_picked(index: int) -> void:
@@ -1703,31 +1714,96 @@ func _rebuild_fest_entries() -> void:
 				_refresh_fest_lists()))
 
 
+## 节日条目行（批复：日历与月份用选框选择——cal=本世界历法下拉，mid=该历法月/插入月下拉）。
 func _make_fest_row(e: Dictionary, on_remove: Callable) -> HBoxContainer:
 	var box := HBoxContainer.new()
-	for cfg: Array in [["id", str(e.get("id", "")), 150.0, "id"],
-			["cal", str(e.get("cal", "")), 120.0, "cal"],
-			["mid", str(e.get("mid", "")), 120.0, "月id/插入月id"]]:
-		var edit := LineEdit.new()
-		edit.text = str(cfg[1])
-		edit.placeholder_text = str(cfg[3])
-		edit.custom_minimum_size = Vector2(int(cfg[2]), 0)
-		var k := str(cfg[0])
-		edit.text_changed.connect(func(t: String) -> void: e[k] = t)
-		box.add_child(edit)
+	var id_edit := LineEdit.new()
+	id_edit.text = str(e.get("id", ""))
+	id_edit.placeholder_text = "id"
+	id_edit.custom_minimum_size = Vector2(150, 0)
+	id_edit.text_changed.connect(func(t: String) -> void: e["id"] = t)
+	box.add_child(id_edit)
+	var w := SettingsStore.load_world(fest_world_id)
+	var cal_pick := OptionButton.new()
+	cal_pick.custom_minimum_size = Vector2(150, 0)
+	var mid_pick := OptionButton.new()
+	mid_pick.custom_minimum_size = Vector2(150, 0)
 	var d_spin := SpinBox.new()
 	d_spin.min_value = 1
 	d_spin.max_value = 999
 	d_spin.step = 1
 	d_spin.value = float(int(e.get("d", 1)))
 	d_spin.custom_minimum_size = Vector2(70, 0)
+	# cal 下拉：本世界 base_dates；切换时重建 mid 下拉（月/插入月 id）
+	var base_dates: Array = w.get("base_dates", [])
+	cal_pick.clear()
+	cal_pick.add_item(UiText.t("（未指定）"), 0)
+	cal_pick.set_item_metadata(0, "")
+	for bd in base_dates:
+		var bid := str(bd.get("id", ""))
+		cal_pick.add_item(bid, 0)
+		cal_pick.set_item_metadata(cal_pick.item_count - 1, bid)
+	_fill_fest_cal_pick(cal_pick, str(e.get("cal", "")))
+	_fill_fest_mid_pick(mid_pick, w, str(e.get("cal", "")), str(e.get("mid", "")))
+	cal_pick.item_selected.connect(func(index: int) -> void:
+		e["cal"] = str(cal_pick.get_item_metadata(index))
+		_fill_fest_mid_pick(mid_pick, w, str(e.get("cal", "")), str(e.get("mid", ""))))
+	mid_pick.item_selected.connect(func(index: int) -> void:
+		e["mid"] = str(mid_pick.get_item_metadata(index)))
 	d_spin.value_changed.connect(func(v: float) -> void: e["d"] = int(v))
 	var del := Button.new()
 	del.text = "✕"
 	del.pressed.connect(on_remove)
+	box.add_child(cal_pick)
+	box.add_child(mid_pick)
 	box.add_child(d_spin)
 	box.add_child(del)
 	return box
+
+
+func _fill_fest_cal_pick(pick: OptionButton, current: String) -> void:
+	for i in pick.item_count:
+		if str(pick.get_item_metadata(i)) == current:
+			pick.select(i)
+			return
+	if pick.item_count > 0:
+		pick.select(0)
+
+
+## mid 下拉：所选历法的月 id + 插入月 id（历法非法时留空态）。
+func _fill_fest_mid_pick(pick: OptionButton, w: Dictionary, cal_id: String, current: String) -> void:
+	pick.clear()
+	pick.add_item(UiText.t("（未指定）"), 0)
+	pick.set_item_metadata(0, "")
+	if cal_id.is_empty():
+		if current.is_empty():
+			pick.select(0)
+		return
+	var rules := SettingsStore.resolve_calendar_rules(w, cal_id)
+	if rules.is_empty():
+		if current.is_empty():
+			pick.select(0)
+		return
+	var ids := PackedStringArray()
+	for m in rules.months:
+		ids.append(str(m.id))
+	for ins in rules.inserts:
+		ids.append(str(ins.id))
+	var found := false
+	for pid in ids:
+		pick.add_item(pid, 0)
+		pick.set_item_metadata(pick.item_count - 1, pid)
+		if pid == current:
+			pick.select(pick.item_count - 1)
+			found = true
+	if not found:
+		if current.is_empty():
+			pick.select(0)
+		else:
+			# 旧值不在可选集（历法改过）：保留为附加项，避免静默丢数据
+			pick.add_item(current, 0)
+			pick.set_item_metadata(pick.item_count - 1, current)
+			pick.select(pick.item_count - 1)
 
 
 func _on_fest_world_picked(index: int) -> void:

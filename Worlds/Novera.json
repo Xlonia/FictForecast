@@ -13,9 +13,9 @@
 				"anchor": {
 					"d": 1.0,
 					"g": {
-						"y": 10240,
-						"m": 7,
-						"d": 29
+						"d": 4.0,
+						"m": 2.0,
+						"y": 10226.0
 					},
 					"m": 1.0,
 					"y": 10226.0
@@ -79,14 +79,14 @@
 			"offset_days": 0.0,
 			"rules": {
 				"anchor": {
-					"d": 1.0,
+					"d": 1,
 					"g": {
-						"y": 10240,
-						"m": 8,
-						"d": 6
+						"d": 4,
+						"m": 2,
+						"y": 10226
 					},
-					"m": 1.0,
-					"y": 10226.0
+					"m": 1,
+					"y": 10226
 				},
 				"inserts": [
 					{
@@ -483,6 +483,7 @@
 			"offset_minutes": 0.0
 		}
 	],
+	"climate_base": "Xnidnisie",
 	"day_hours": 24.0,
 	"map": {
 		"center_long": 34.22,
@@ -496,6 +497,5 @@
 	"month_temp_sigma": 2.2,
 	"monthly_total_strength": 0.0,
 	"phenomena_spread_days": 7.0,
-	"seed": "",
-	"climate_base": "Xnidnisie"
+	"seed": ""
 }
