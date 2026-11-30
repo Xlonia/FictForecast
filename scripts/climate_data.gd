@@ -2,12 +2,13 @@ class_name ClimateData
 extends RefCounted
 ## 逐月气候表（CSV）的读取与查询。
 ##
-## 期望列排布（自动识别，宽容处理）：
-##   · 键值在首列：键名, 1月值 … 12月值 [, 注释]   ← m2 起 myksolonia.csv 的排布（英文语义 id + 中文注释）
-##   · 键值在末列：1月值 … 12月值, 键名 [, 注释]   ← 旧排布（lioepprosia.csv 等）
-## 首行是月份表头（12 个数据恰为 1…12）时自动跳过；注释列自动忽略。
+## 列数不限（0.0.2 批B：12 列硬假设解除——气候列绑定世界历法的月份划分）：
+##   · 键值在首列：键名, 1月值 … N月值 [, 注释]   ← m2 起 myksolonia.csv 的排布（英文语义 id + 中文注释）
+##   · 键值在末列：1月值 … N月值, 键名 [, 注释]   ← 旧排布（lioepprosia.csv 等）
+## 列数按行内**连续数值段**识别（数值段多长就是几个月，逐行独立；同一文件各行通常一致）。
+## 首行是月份表头（数值恰为 1…N）时自动跳过；注释列自动忽略。
 ## 空键行（如「气候表现-*」权重）用注释列名称兜底保留。
-## 数值允许带引号与首尾空白；某行 12 个月值不全时跳过并计数，不中断加载。
+## 数值允许带引号与首尾空白；某行月值不全时跳过并计数，不中断加载。
 
 ## 键名 → 引擎语义键。两套并列：
 ## · 中文键（旧版 CSV / 注释列名）
@@ -37,9 +38,17 @@ const KEY_MAP := {
 
 var city_name := ""
 var source_path := ""
-var monthly := {}                      # 语义键 -> PackedFloat64Array(12)
+var monthly := {}                      # 语义键 -> PackedFloat64Array(N)——N = 该键行的月数
 var extra_keys := PackedStringArray()  # 未映射的原始键（如“气候表现-*”权重），原样保留
 var skipped_rows := 0
+
+
+## 全表最大月数（列数口径；空表 0）。引擎按世界历法月数取值，超出为 NAN。
+func months_count() -> int:
+	var n := 0
+	for k in monthly:
+		n = maxi(n, (monthly[k] as PackedFloat64Array).size())
+	return n
 
 
 static func load_from_file(path: String) -> ClimateData:
@@ -89,34 +98,42 @@ static func f_csv_line(line: String) -> PackedStringArray:
 
 
 static func _parse_row(cells: PackedStringArray, data: ClimateData) -> bool:
-	if cells.size() < 13:
+	if cells.is_empty():
 		return false
 	var cleaned := PackedStringArray()
 	for c in cells:
 		cleaned.append(c.trim_prefix("\uFEFF").strip_edges())
 	var vals := PackedFloat64Array()
 	var key := ""
+	var comment := ""
 	if is_nan(_to_float(cleaned[0])):
-		# 键在首列：键名, 1月…12月, [注释]
+		# 键在首列：键名, 1月…N月, [注释]——数值段多长就是几个月
 		key = cleaned[0]
-		for m in range(1, 13):
+		var run := _numeric_run(cleaned, 1)
+		if run == 0:
+			return false
+		for m in range(1, run + 1):
 			vals.append(_to_float(cleaned[m]))
+		comment = cleaned[run + 1] if cleaned.size() > run + 1 else ""
 	else:
-		# 键在末列：1月…12月, 键名, [注释]
-		key = cleaned[12]
-		for m in range(12):
+		# 键在末列：1月…N月, 键名, [注释]
+		var run := _numeric_run(cleaned, 0)
+		if run == 0 or run >= cleaned.size():
+			return false
+		for m in range(run):
 			vals.append(_to_float(cleaned[m]))
+		key = cleaned[run]
+		comment = cleaned[run + 1] if cleaned.size() > run + 1 else ""
 	if key == "月份" or _looks_like_month_header(vals):
 		return false
 	if key.is_empty():
 		# 空键行（如「气候表现-*」权重行）：用注释列名称兜底保留，无注释才丢弃
-		var comment := cleaned[13] if cleaned.size() > 13 else ""
 		if comment.is_empty():
 			return false
 		key = comment
 	for v in vals:
 		if is_nan(v):
-			return false  # 12 个月值必须齐全
+			return false  # 该行的月值必须齐全
 	var sem: String = KEY_MAP.get(key, "")
 	if sem.is_empty():
 		sem = key
@@ -126,10 +143,20 @@ static func _parse_row(cells: PackedStringArray, data: ClimateData) -> bool:
 	return true
 
 
+## 从 start 起的连续数值段长度（遇到非数值即停——注释列天然截断数值段）。
+static func _numeric_run(cells: PackedStringArray, start: int) -> int:
+	var n := 0
+	for i in range(start, cells.size()):
+		if is_nan(_to_float(cells[i])):
+			break
+		n += 1
+	return n
+
+
 static func _looks_like_month_header(vals: PackedFloat64Array) -> bool:
-	if vals.size() != 12:
+	if vals.size() < 1:
 		return false
-	for i in 12:
+	for i in vals.size():
 		if not is_equal_approx(vals[i], float(i + 1)):
 			return false
 	return true
@@ -143,10 +170,11 @@ func has_key(key: String) -> bool:
 	return monthly.has(key)
 
 
-## 取某月的数值；month 取 1…12，数据缺失时返回 NAN。
+## 取某月的数值；month 取 1…该键行月数（N 列），越界/缺失返回 NAN。
 func month_value(key: String, month: int) -> float:
-	if month < 1 or month > 12:
+	if month < 1 or not monthly.has(key):
 		return NAN
-	if monthly.has(key):
-		return monthly[key][month - 1]
-	return NAN
+	var arr: PackedFloat64Array = monthly[key]
+	if month > arr.size():
+		return NAN
+	return arr[month - 1]

@@ -15,26 +15,43 @@ class_name CalendarRules
 ##   30                                  固定天数
 ##   {"seq": [29,30,…], "from": 10226}   数列：从 from 年起按年轮换，周期 = 数列长度
 ##                                       （from 必填——批复 2：不建议缺）
-##   {"expr": "…"}                       表达式：变量 y=历法年、a=y-anchor.y；
-##                                       插入月另有 i=声明序、m=年内位置（1 起）；
-##                                       只允许内置函数，不绑定宿主对象（安全边界）
+##   {"expr": "…"}                       表达式：变量 y=历法年、a=y-anchor.y、
+##                                       gy=本历法年对应的公历年（g.y + a，写闰法不再
+##                                       硬编码锚年）；插入月另有 i=声明序、m=年内位置
+##                                       （1 起）；只允许内置函数，不绑定宿主对象（安全边界）
 ## 表达式实测口径（4.7.2 探针）：支持 and/or/not、==、%、posmod()、int()、
 ## 「值 if 条件 else 值」；不支持 C 式三目 ?:、布尔直接算术、多语句、分号。
 ## days=0（含表达式求 0 / 求值失败）→ 该月该年缺席；求值失败计 0 并报错一次，
 ## 不随机兜底（确定性优先）。
 
 const _WALK_GUARD := 200000
+const _NORM_MEMO_MAX := 64
 
-static var _EXPR_VARS := PackedStringArray(["y", "a", "i", "m"])
+static var _EXPR_VARS := PackedStringArray(["y", "a", "i", "m", "gy"])
 static var _once_msgs := {}
+static var _norm_memo := {}
 
 
 ## 校验并归一化历法规则；非法返回 {}（报错说明原因）。
-## 返回深拷贝结构 anchor/g/months/inserts；表达式已预解析挂在 "_e"/"_we"。
+## 返回深拷贝结构 anchor/g/months/inserts；表达式已预解析挂在 "_e"/"_we"；
+## 另有 "_ylen"（年长缓存）与 "_mean"（周期均值，估算用），供反复换算的调用方复用。
 static func normalize(src: Variant) -> Dictionary:
 	if not (src is Dictionary):
 		_reject("rules 必须是对象")
 		return {}
+	var memo_key := hash(JSON.stringify(src))
+	if _norm_memo.has(memo_key):
+		return _norm_memo[memo_key]
+	var out := _normalize_inner(src)
+	if out.is_empty():
+		return {}
+	if _norm_memo.size() >= _NORM_MEMO_MAX:
+		_norm_memo.clear()
+	_norm_memo[memo_key] = out
+	return out
+
+
+static func _normalize_inner(src: Variant) -> Dictionary:
 	var r: Dictionary = src
 	var months_in: Variant = r.get("months", null)
 	if not (months_in is Array) or (months_in as Array).is_empty():
@@ -45,6 +62,8 @@ static func normalize(src: Variant) -> Dictionary:
 		"g": {"y": 0, "m": 0, "d": 0},
 		"months": [],
 		"inserts": [],
+		"_ylen": {},   # 年 -> 年长（缓存；批B 反复换算用）
+		"_mean": 0.0,  # 周期均值年长（估算起点用）
 	}
 	var ids := {}
 	for m_v in months_in:
@@ -121,7 +140,7 @@ static func normalize(src: Variant) -> Dictionary:
 	if gy < 1 or gm < 1 or gm > 12 or gd < 1 or gd > 31:
 		_reject("anchor.g 不是合法公历日期")
 		return {}
-	var ay_days := _eval_days((out["months"] as Array)[am - 1]["days"], ay, 0, 0, am)
+	var ay_days := _eval_days((out["months"] as Array)[am - 1]["days"], ay, 0, 0, am, int(gy))
 	if ay_days <= 0 or ad < 1 or ad > ay_days:
 		_reject("锚日落在缺席月或超出月长（%d 月长 %d）" % [am, ay_days])
 		return {}
@@ -140,13 +159,14 @@ static func layout(rules: Dictionary, year: int) -> Array:
 	if rules.is_empty() or not rules.has("months"):
 		return []
 	var a := year - int(rules.anchor.y)
+	var gy := (int(rules.g.y) if rules.has("g") else int(rules.anchor.y)) + a
 	var out: Array = []
 	var mi := 0
 	for m in rules.months:
 		mi += 1
 		out.append({
 			"id": str(m.id), "mi": mi, "insert": false, "_after": "",
-			"days": _eval_days(m.days, year, a, 0, mi),
+			"days": _eval_days(m.days, year, a, 0, mi, gy),
 		})
 	var decl := 0
 	for ins in rules.inserts:
@@ -156,8 +176,8 @@ static func layout(rules: Dictionary, year: int) -> Array:
 			_reject_once("插入月 after 丢失（normalize 后不应发生）：%s" % str(ins.after))
 			continue
 		var days := 0
-		if _when_active(ins._we, year, a, decl, out.size() + 1):
-			days = _eval_days(ins.days, year, a, decl, out.size() + 1)
+		if _when_active(ins._we, year, a, decl, out.size() + 1, gy):
+			days = _eval_days(ins.days, year, a, decl, out.size() + 1, gy)
 		out.insert(pos + 1, {
 			"id": str(ins.id), "mi": 0, "insert": true, "_after": str(ins.after),
 			"days": days,
@@ -175,10 +195,60 @@ static func active_months(rules: Dictionary, year: int) -> Array:
 
 
 static func days_in_year(rules: Dictionary, year: int) -> int:
+	if rules.is_empty():
+		return 0
+	if rules.has("_ylen"):
+		var yc: Dictionary = rules["_ylen"]
+		if yc.has(year):
+			return int(yc[year])
 	var acc := 0
 	for e in layout(rules, year):
 		acc += e.days
+	if rules.has("_ylen"):
+		rules["_ylen"][year] = acc
 	return acc
+
+
+## 气候列（批复 1）：基准月 = 声明序；插入月 = 沿 after 链追溯到的基准月序（闰月继承
+## 被插入月的气候表列）。未知 id 返回 0。与年份无关（布局定列，不随闰变化）。
+static func climate_column(rules: Dictionary, id: String) -> int:
+	if rules.is_empty() or not rules.has("months"):
+		return 0
+	var mi := 0
+	for m in rules.months:
+		mi += 1
+		if str(m.id) == id:
+			return mi
+	var by_id := {}
+	for ins in rules.inserts:
+		by_id[str(ins.id)] = str(ins.after)
+	var cur := id
+	var guard := 0
+	while by_id.has(cur) and guard < 100:
+		cur = by_id[cur]
+		guard += 1
+	mi = 0
+	for m in rules.months:
+		mi += 1
+		if str(m.id) == cur:
+			return mi
+	return 0
+
+
+## 周期均值年长（估算起点；19 年窗内平均，全零年历钳 1）。
+static func _mean_year_len(rules: Dictionary) -> float:
+	if rules.has("_mean") and float(rules["_mean"]) > 0.0:
+		return float(rules["_mean"])
+	var ay := int(rules.anchor.y)
+	var acc := 0
+	for k in range(ay, ay + 19):
+		acc += days_in_year(rules, k)
+	var mean := acc / 19.0
+	if mean <= 0.0:
+		mean = float(maxi(1, days_in_year(rules, ay)))
+	if rules.has("_mean"):
+		rules["_mean"] = mean
+	return mean
 
 
 ## 历法日期 → 天数（锚日 = 0；非法/缺席返回 -1）。month_index 为基准月声明序（1 起）。
@@ -221,7 +291,7 @@ static func day_to_date(rules: Dictionary, day: int) -> Dictionary:
 		return {}
 	var ay := int(rules.anchor.y)
 	var az := _anchor_zero(rules)
-	var avg := float(maxi(1, days_in_year(rules, ay)))
+	var avg := _mean_year_len(rules)
 	# 年长虽不均，估算后双向校正几步即收敛；守卫防全零年历死循环
 	var y_est := ay + int(floor(float(day) / avg))
 	var guard := 0
@@ -330,8 +400,8 @@ static func _dup_spec(days: Variant) -> Variant:
 	return days
 
 
-## 天数求值：固定数 / 数列（posmod 周期轮换）/ 表达式（无宿主对象）。
-static func _eval_days(spec: Variant, y: int, a: int, i: int, m: int) -> int:
+## 天数求值：固定数 / 数列（posmod 周期轮换）/ 表达式（无宿主对象；变量 y/a/i/m/gy）。
+static func _eval_days(spec: Variant, y: int, a: int, i: int, m: int, gy: int) -> int:
 	if spec is int:
 		return maxi(0, spec)
 	if spec is float:
@@ -351,7 +421,7 @@ static func _eval_days(spec: Variant, y: int, a: int, i: int, m: int) -> int:
 				if e.parse(str(d["expr"]), _EXPR_VARS) != OK:
 					return 0
 				d["_e"] = e
-			var v: Variant = e.execute([y, a, i, m], null, false)
+			var v: Variant = e.execute([y, a, i, m, gy], null, false)
 			if e.has_execute_failed():
 				_reject_once("表达式求值失败（计 0）：%s" % str(d["expr"]))
 				return 0
@@ -390,8 +460,8 @@ static func _insert_pos(out: Array, after: String) -> int:
 	return pos
 
 
-static func _when_active(e: Expression, y: int, a: int, i: int, m: int) -> bool:
-	var v: Variant = e.execute([y, a, i, m], null, false)
+static func _when_active(e: Expression, y: int, a: int, i: int, m: int, gy: int) -> bool:
+	var v: Variant = e.execute([y, a, i, m, gy], null, false)
 	if e.has_execute_failed():
 		return false
 	match typeof(v):

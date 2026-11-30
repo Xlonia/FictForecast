@@ -480,6 +480,8 @@ func _init() -> void:
 
 	# —— 21. 0.0.2 批A：自定义历法引擎（新正历阴历 19 年表对账 + 阳历公历推算）——
 	_run_calendar_section()
+	# —— 22. 0.0.2 批B：CSV N 列泛化 + 引擎历法空间 + 气候列继承 ——
+	_run_calendar_b_section()
 	_finish()
 
 
@@ -607,10 +609,14 @@ func _run_calendar_section() -> void:
 	_check(CalendarRules.weekday_of(lunar, 0) == _sakamoto_local(2026, 2, 12), "锚日星期 = 公历星期")
 	_check(CalendarRules.weekday_of(lunar, 1) == _sakamoto_local(2026, 2, 13), "星期顺推一天")
 
-	# 21.2 阳历：从公历推算（批复 4）。锚 10226-1-1 = 2026-02-04（立春）；
-	# 固定月长 [30,30,31,31,31,M6,31,30,30,30,30,30]，M6 平年 31 / 闰年 32（400闰97）。
-	var leap_expr := ("31 + int((posmod(a + 2026, 4) == 0 and posmod(a + 2026, 100) != 0)"
-			+ " or posmod(a + 2026, 400) == 0)")
+	# 21.2 阳历：从公历推算（批复 4）。锚 10226-1-1 = 2026-02-04（立春）。
+	# 甲案月长（待用户终裁，自检按实际锚点矩阵断言）：除炎月 31平/32闰（明文法度）外
+	# 全部固定 [30,30,31,31,31,M6,31,30,30,30,30,30]。锚点命中实测：闰年 12/12 全中
+	# （立秋 8/8 正是文本双值之一）；平年 m7..m12 起日整体 −1（8/7, 9/7 …），在节气
+	# ±1 漂移范围内。乙案（文本差分）平年 12/12 但闰年出「6月33日」违反明文法度；
+	# 丙案（DeepSeek 折中）平年 12/12 但闰年 7/12 且引入无文本依据的 32 天伏月。
+	var leap_expr := ("31 + int((posmod(gy, 4) == 0 and posmod(gy, 100) != 0)"
+			+ " or posmod(gy, 400) == 0)")
 	var solar := CalendarRules.normalize({
 		"anchor": {"y": 10226, "m": 1, "d": 1, "g": {"y": 2026, "m": 2, "d": 4}},
 		"months": [
@@ -628,15 +634,38 @@ func _run_calendar_section() -> void:
 	var solar_base: Array = []
 	for e in CalendarRules.active_months(solar, 10227):
 		solar_base.append(e.days)
-	_check(solar_base == solar_fixed, "阳历平年月长表（寒月 30 天收尾）")
+	_check(solar_base == solar_fixed, "阳历平年月长表（甲案：仅炎月随闰变化）")
 	_check(CalendarRules.days_in_year(solar, 10227) == 365, "阳历平年 365 天")
 	_check(CalendarRules.days_in_year(solar, 10228) == 366, "阳历 10228 闰 366 天")
-	_check(CalendarRules.days_in_year(solar, 10200) == 366, "阳历 gy=2000 闰（%400）")
+	_check(CalendarRules.days_in_year(solar, 10200) == 366, "阳历 gy=2000 闰（%400，gy 变量）")
 	_check(CalendarRules.days_in_year(solar, 10300) == 365, "阳历 gy=2100 不闰（%100）")
 	_check(CalendarRules.date_to_day(solar, 10228, 6, 32) >= 0, "10228 有 6月32日")
 	_check(CalendarRules.date_to_day(solar, 10227, 6, 32) == -1, "平年无 6月32日")
 	var ny := Time.get_datetime_dict_from_unix_time(CalendarRules.unix_from_day(solar, 365))
 	_check(ny.year == 2027 and ny.month == 2 and ny.day == 4, "10227-1-1 = 2027-02-04 立春")
+	# 锚点矩阵（实测）：平年 = 中位表但 m7..m12 起日 −1；闰年因真实 2/29 落在年月内，
+	# m2..m12 再 −1（惊蛰 3/5、清明 4/4——正是真实 2028 年的节气位置），炎月 +1 在月内抵消。
+	# 锚表为「节气中位数」换算表（±1 属设计内漂移；立秋 8.8/8.9 双值即这种漂移的记录）。
+	var anchors_leap: Array = [[2, 4], [3, 5], [4, 4], [5, 5], [6, 5], [7, 6], [8, 7], [9, 7], [10, 7], [11, 6], [12, 6], [1, 5]]
+	var anchors_common: Array = [[2, 4], [3, 6], [4, 5], [5, 6], [6, 6], [7, 7], [8, 7], [9, 7], [10, 7], [11, 6], [12, 6], [1, 5]]
+	var ddm := {}
+	var a_fail := 0
+	for mi in 12:
+		ddm = Time.get_datetime_dict_from_unix_time(CalendarRules.unix_from_day(
+				solar, CalendarRules.date_to_day(solar, 10228, mi + 1, 1)))
+		if ddm.month != int(anchors_leap[mi][0]) or ddm.day != int(anchors_leap[mi][1]):
+			a_fail += 1
+	_check(a_fail == 0, "10228（闰年）月 1 日锚点 12/12（偏差 %d）" % a_fail)
+	a_fail = 0
+	for mi in 12:
+		ddm = Time.get_datetime_dict_from_unix_time(CalendarRules.unix_from_day(
+				solar, CalendarRules.date_to_day(solar, 10227, mi + 1, 1)))
+		if ddm.month != int(anchors_common[mi][0]) or ddm.day != int(anchors_common[mi][1]):
+			a_fail += 1
+	_check(a_fail == 0, "10227（平年）立秋起 −1 漂移矩阵（偏差 %d）" % a_fail)
+	# 21.2b 年长缓存与周期均值（批B 性能订正）：重复求值与缓存路径一致
+	_check(CalendarRules.days_in_year(lunar, 10230) == 358, "年长缓存路径一致（10230）")
+	_check(CalendarRules.days_in_year(lunar, 10231) == 378, "年长缓存路径一致（10231）")
 
 	# 21.3 错误防御：拒绝非法规则；表达式失败/when 假 → 缺席，不崩、不随机
 	_check(CalendarRules.normalize({}).is_empty(), "空规则拒绝")
@@ -685,6 +714,69 @@ func _run_calendar_section() -> void:
 func _parse_greg(s: String) -> Dictionary:
 	var p := s.split("-")
 	return {"x": int(p[0]), "y": int(p[1]), "z": int(p[2])}
+
+
+## 22. 批B：N 列 CSV（列数动态识别）+ 引擎历法空间（月长/插入月/气候列）+ rules 解析。
+func _run_calendar_b_section() -> void:
+	# 22.1 N 列 CSV
+	var cd5 := ClimateData.load_from_text(
+		"tmean,10,20,30,40,50\nthigh,15,25,35,45,55\ntlow,5,15,25,35,45\nraint,1,2,3,4,5\nsunlight_h,6,7,8,9,10\nhumidity,70,60,50,40,30\n", "n5")
+	_check(cd5 != null, "5 列 CSV 解析")
+	if cd5 != null:
+		_check(cd5.months_count() == 5, "months_count = 5（实际 %d）" % cd5.months_count())
+		_check(not is_nan(cd5.month_value("mean_temp", 5)), "第 5 月可取")
+		_check(is_nan(cd5.month_value("mean_temp", 6)), "越界月返回 NAN")
+	var cd13 := ClimateData.load_from_text(
+		"月份,1,2,3,4,5,6,7,8,9,10,11,12,13\ntmean,0,1,2,3,4,5,6,7,8,9,10,11,12\n", "n13")
+	_check(cd13 != null and cd13.months_count() == 13, "13 列 CSV：13 个月表头自动跳过")
+	if cd13 != null:
+		_check(is_equal_approx(cd13.month_value("mean_temp", 13), 12.0), "13 列第 13 月取值")
+	var cd4 := ClimateData.load_from_text("1,2,3,4,tmean,注释\n5,6,7,8,raint,\n", "n4")
+	_check(cd4 != null and cd4.months_count() == 4, "键在末列 N=4（注释列截断数值段）")
+	# 22.2 引擎历法空间：4 个月 + 闰 3 天插入月（气候列继承 after=m2，批复 1）
+	var rules4 := CalendarRules.normalize({
+		"anchor": {"y": 1, "m": 1, "d": 1, "g": {"y": 2000, "m": 1, "d": 1}},
+		"months": [
+			{"id": "m1", "days": 30}, {"id": "m2", "days": 30},
+			{"id": "m3", "days": 30}, {"id": "m4", "days": 5},
+		],
+		"inserts": [{"after": "m2", "id": "r1", "when": "1", "days": 3}],
+	})
+	_check(not rules4.is_empty(), "4 月+插入月规则合法")
+	_check(CalendarRules.climate_column(rules4, "r1") == 2, "插入月气候列继承 after（m2）")
+	var eng := WeatherEngine.new(cd5, "calworld", {}, {}, rules4)
+	if eng == null:
+		_finish()
+		return
+	var rep_a := eng.day_report(3, 2, 12)
+	var rep_b := eng.day_report(3, 2, 12)
+	_check(rep_a["high"] == rep_b["high"] and rep_a["low"] == rep_b["low"],
+			"历法空间逐日确定性（同日两次生成一致）")
+	var rep_i := eng.day_report(3, 2, 1, "r1")
+	_check(is_finite(rep_i["high"]) and is_finite(rep_i["low"]), "插入月第 1 天生成")
+	var rep_i3 := eng.day_report(3, 2, 3, "r1")
+	_check(rep_i3["high"] != rep_i["high"] or rep_i3["low"] != rep_i["low"],
+			"插入月内逐日互异")
+	_check(eng.day_report(3, 2, 4, "r1")["high"] == rep_i3["high"],
+			"插入月越界日钳到末日")
+	var mr := eng.month_report(3, 2, "r1")
+	_check(int(mr["days"]) == 3, "插入月月长 = 3 天（实际 %d）" % int(mr["days"]))
+	_check(float(mr["rain_prob"]) >= 0.0 and float(mr["rain_prob"]) <= 1.0, "雨日占比合法")
+	var rep_m4 := eng.day_report(3, 4, 5)
+	_check(is_finite(rep_m4["high"]), "末月（5 天）末日生成")
+	# 闰日紧邻 m2 → 温度在 m2 列（25）邻域（blend 继承）；宽松界防噪声抖动
+	_check(absf(float(rep_i["high"]) - 25.0) < 20.0, "插入月温度在 after 列邻域")
+	# 22.3 rules 解析入口
+	var world := {"base_dates": [
+		{"id": "g", "offset_days": 5},
+		{"id": "x", "offset_days": 0, "rules": {
+			"anchor": {"y": 1, "m": 1, "d": 1},
+			"months": [{"id": "a", "days": 30}],
+		}},
+	]}
+	_check(not SettingsStore.resolve_calendar_rules(world, "x").is_empty(), "resolve：rules 条目")
+	_check(SettingsStore.resolve_calendar_rules(world, "g").is_empty(), "resolve：公历条目无 rules")
+	_check(SettingsStore.resolve_calendar_rules(world, "zz").is_empty(), "resolve：未知 id")
 
 
 ## 独立 Sakamoto（不引用被测模块）：0=周日 … 6=周六。

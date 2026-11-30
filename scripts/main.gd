@@ -97,17 +97,18 @@ const SKY_BG := {
 # 使用说明 / 关于：逐段可翻译（界面语言的 ui 组以中文原文为键）
 const HELP_PARAS: Array = [
 	"【数据】",
-	"Climate/ 目录下的每个 CSV 视为一座城市。逐行一个月：12 个月值 + 键名（首列或末列均可，自动识别）+ 注释列（可省略）；月份表头行会被自动跳过。",
+	"Climate/ 目录下的每个 CSV 视为一座城市。每行一个月：月值列数不限（按行内数值段识别）+ 键名（首列或末列均可，自动识别）+ 注释列（可省略）；月份表头行会被自动跳过。",
 	"已支持键名：平均日高温 / 平均日低温 / 平均日均温 / 平均降水量 / 平均日照时长 / 平均湿度 / 气象记录高温 / 气象记录低温 / 平均降水天数 / 平均降雪天数。其他键（如“气候表现-*”）会被原样保留，供未来扩展。",
 	"",
 	"【当前机制】",
 	"· 随机种子分三层（年/月/日），来自城市所属的世界；同一天永远生成同一份天气。",
 	"· 雨日数量按当月「平均降水天数」锁定；非雨日按日照时长分晴/阴；月降水量与月均温向气候表对账（强度见世界设置）。",
 	"· 高低温在月均值上叠加确定性波动，并被当月气象记录钳制。",
+	"· 世界可定义自定义历法（base_dates[].rules：固定天数/数列/表达式 + 插入月），城市可另挂副历法 calendar_alt。",
 	"· 顶栏“菜单”里可切换城市、调整时间流速、跳到下一日、恢复现在、打开设置编辑器与偏好设置。",
 	"",
 	"【尚未实装】",
-	"随机评分筛选、气候现象（台风/寒潮等）、世界级气象（水晶雨等）、自定义历法规则。",
+	"随机评分筛选、气候现象（台风/寒潮等）、世界级气象（水晶雨等）。",
 ]
 const ABOUT_PARAS: Array = [
 	"幻想气象局 FictForecast",
@@ -131,6 +132,14 @@ var time_speed := 1.0         # 默认与系统时间同步（m3 批复：1秒�
 var _time_ready := false      # _apply_world_time() 跑过之后 sim_unix 才有意义
 var current_sky: int = SkyKind.SUNNY
 var _last_date_key := ""
+
+# 历法上下文（批B）：rules 非空 = 自定义历法轨道（CalendarRules）；副历法仅作显示。
+# rules 条目不贡献时钟偏移（日期映射走锚日 anchor.g），offset_days 只对公历条目生效。
+var _cal_rules := {}
+var _cal_rules_alt := {}
+var _cal_alt_id := ""
+var _cal_alt_days := 0
+var _cal_days_main := 0  # 主历（公历条目）的锚定天数——副历法公历条目显示时扣回
 
 var prefs: Dictionary = {}            # 软件偏好（SettingsStore.PREFS_DEFAULTS 骨架）
 var _prefs_save_timer: Timer          # 偏好改动防抖写盘
@@ -227,12 +236,18 @@ func _process(delta: float) -> void:
 # —— 时间（历法锚定 + 时区叠加：时间的异质感）——
 
 ## 解析当前城市的时间上下文：时间系统偏差(分) + 城市时区差(分) + 历法锚定(天)。
-## 非法/留空 → UTC/公历（批复口径）。返回也带 id，供状态栏展示。
+## 非法/留空 → UTC/公历（批复口径）。主历条目带 rules（批B）时走自定义历法轨道：
+## 它不贡献时钟偏移（日期映射走锚日），offset_days 只对公历条目生效。
+## 副历法（calendar_alt，DeepSeek 双历方案）仅作显示：rules 条目同理，公历条目记 offset_days。
 func _time_context() -> Dictionary:
 	var tz_min := 0
 	var cal_days := 0
 	var times_id := "UTC"
 	var cal_id := "公历"
+	var rules := {}
+	var alt_rules := {}
+	var alt_id := ""
+	var alt_days := 0
 	if climate != null:
 		var cd := SettingsStore.load_city(climate.city_name)
 		var wid := str(cd.get("world", ""))
@@ -241,20 +256,41 @@ func _time_context() -> Dictionary:
 			var w := SettingsStore.load_world(wid)
 			var want_t := str(cd.get("times", ""))
 			var want_c := str(cd.get("calendar", ""))
+			var want_a := str(cd.get("calendar_alt", ""))
 			for bt in w.get("base_times", []):
 				if str(bt.get("id", "")) == want_t:
 					tz_min += int(bt.get("offset_minutes", 0))
 					times_id = want_t
 			for bd in w.get("base_dates", []):
-				if str(bd.get("id", "")) == want_c:
-					cal_days += int(bd.get("offset_days", 0))
+				var bid := str(bd.get("id", ""))
+				if bid == want_c:
+					rules = SettingsStore.resolve_calendar_rules(w, want_c)
+					if rules.is_empty():
+						cal_days += int(bd.get("offset_days", 0))
 					cal_id = want_c
-	return {"tz_min": tz_min, "cal_days": cal_days, "times_id": times_id, "cal_id": cal_id}
+				elif bid == want_a:
+					alt_rules = SettingsStore.resolve_calendar_rules(w, want_a)
+					alt_id = want_a
+					if alt_rules.is_empty():
+						alt_days = int(bd.get("offset_days", 0))
+	return {
+		"tz_min": tz_min, "cal_days": cal_days, "times_id": times_id, "cal_id": cal_id,
+		"rules": rules, "alt_rules": alt_rules, "alt_id": alt_id, "alt_days": alt_days,
+	}
+
+
+func _adopt_time_ctx(ctx: Dictionary) -> void:
+	_cal_rules = ctx["rules"]
+	_cal_rules_alt = ctx["alt_rules"]
+	_cal_alt_id = str(ctx["alt_id"])
+	_cal_alt_days = int(ctx["alt_days"])
+	_cal_days_main = int(ctx["cal_days"])
 
 
 ## 以现实时刻为锚，应用世界时间偏移（“恢复现在”也走这里）。
 func _apply_world_time() -> void:
 	var ctx := _time_context()
+	_adopt_time_ctx(ctx)
 	world_time_offset = ctx["tz_min"] * 60.0 + ctx["cal_days"] * 86400.0
 	sim_unix = Time.get_unix_time_from_system() + world_time_offset
 	_time_ready = true
@@ -267,6 +303,7 @@ func _apply_world_time() -> void:
 ## 偏移的差值从 sim_unix 里增减，已经跳过去的天数不会丢。
 func _refresh_time_offset() -> void:
 	var ctx := _time_context()
+	_adopt_time_ctx(ctx)
 	var offset: float = ctx["tz_min"] * 60.0 + ctx["cal_days"] * 86400.0
 	sim_unix += offset - world_time_offset
 	world_time_offset = offset
@@ -276,11 +313,25 @@ func _refresh_time_offset() -> void:
 
 
 func _sync_date_from_clock() -> void:
+	var key := ""
+	if not _cal_rules.is_empty():
+		# 自定义历法轨道：日期换日键用历法天数（与公历日界无关）
+		var dn := CalendarRules.day_from_unix(_cal_rules, int(sim_unix))
+		key = "c%d" % dn
+		if key != _last_date_key:
+			_last_date_key = key
+			var dd := CalendarRules.day_to_date(_cal_rules, dn)
+			sim_date = {
+				"year": int(dd.y), "month": int(dd.mi), "day": int(dd.d),
+				"id": str(dd.id), "insert": bool(dd.insert),
+			}
+			_refresh_day()
+		return
 	var dt := Time.get_datetime_dict_from_unix_time(int(sim_unix))
-	var key := "%04d-%02d-%02d" % [dt.year, dt.month, dt.day]
+	key = "%04d-%02d-%02d" % [dt.year, dt.month, dt.day]
 	if key != _last_date_key:
 		_last_date_key = key
-		sim_date = {"year": dt.year, "month": dt.month, "day": dt.day}
+		sim_date = {"year": dt.year, "month": dt.month, "day": dt.day, "id": str(dt.month)}
 		_refresh_day()
 
 
@@ -295,11 +346,53 @@ func _advance_time(seconds: float) -> void:
 func _update_clock() -> void:
 	var dt := Time.get_datetime_dict_from_unix_time(int(sim_unix))
 	time_of_day = float(dt.hour * 3600 + dt.minute * 60 + dt.second)
-	var wd := _weekday(dt.year, dt.month, dt.day)
-	clock_label.text = UiText.f("%04d年%02d月%02d日 %s  %02d:%02d:%02d", [
-		dt.year, dt.month, dt.day,
-		UiText.t(WEEKDAY_NAMES[wd]), dt.hour, dt.minute, dt.second,
-	])
+	var line := ""
+	if not _cal_rules.is_empty():
+		# 自定义历法轨道：主历日期 + 星期从锚日顺推；副历法（若有）附在右侧
+		var wd := CalendarRules.weekday_of(_cal_rules,
+				CalendarRules.day_from_unix(_cal_rules, int(sim_unix)))
+		line = UiText.f("%d年%s%d日 %s  %s", [
+			int(sim_date.get("year", 0)), _month_name(_cal_rules, sim_date),
+			int(sim_date.get("day", 0)), UiText.t(WEEKDAY_NAMES[wd]),
+			"%02d:%02d:%02d" % [dt.hour, dt.minute, dt.second],
+		])
+	else:
+		var wd := _weekday(dt.year, dt.month, dt.day)
+		line = UiText.f("%04d年%02d月%02d日 %s  %02d:%02d:%02d", [
+			dt.year, dt.month, dt.day,
+			UiText.t(WEEKDAY_NAMES[wd]), dt.hour, dt.minute, dt.second,
+		])
+	var alt := _alt_date_text()
+	if not alt.is_empty():
+		line += "　／　" + alt
+	clock_label.text = line
+
+
+## 月份显示名：Localization months.<id>（沿同类回退链）→ 插入月用 id → 基准月 “N 月”。
+func _month_name(rules: Dictionary, date: Dictionary) -> String:
+	var id := str(date.get("id", ""))
+	var v := SettingsStore.loc_text("months", id, str(prefs.get("ui_lang", "zh")))
+	if not v.is_empty():
+		return v
+	if bool(date.get("insert", false)):
+		return id
+	return UiText.f("%d月", [int(date.get("mi", date.get("month", 0)))])
+
+
+## 副历法日期（仅显示）：rules 条目按其锚日换算；公历条目按 offset_days 相对主历扣回。
+func _alt_date_text() -> String:
+	if not _cal_rules_alt.is_empty():
+		var dn := CalendarRules.day_from_unix(_cal_rules_alt, int(sim_unix))
+		var dd := CalendarRules.day_to_date(_cal_rules_alt, dn)
+		return UiText.f("%d年%s%d日", [
+			int(dd.y), _month_name(_cal_rules_alt, {"id": str(dd.id), "mi": int(dd.mi), "insert": bool(dd.insert)}),
+			int(dd.d),
+		])
+	if _cal_alt_id == "":
+		return ""
+	var dt2 := Time.get_datetime_dict_from_unix_time(
+			int(sim_unix) + (_cal_alt_days - _cal_days_main) * 86400)
+	return UiText.f("%04d年%02d月%02d日", [dt2.year, dt2.month, dt2.day])
 
 
 @warning_ignore("integer_division")
@@ -363,16 +456,19 @@ func _activate_city(c: ClimateData) -> void:
 	_refresh_day()
 
 
-## 构造天气引擎：接入世界（三层种子/波动参数）与城市（噪点/坐标）上下文。
+## 构造天气引擎：接入世界（三层种子/波动参数）与城市（噪点/坐标）上下文；
+## 城市主历条目带 rules 时引擎进入历法空间（月长/插入月/气候列按世界历法，批B）。
 func _build_engine() -> WeatherEngine:
 	if climate == null:
 		return null
 	var city_data := SettingsStore.load_city(climate.city_name)
 	var wid := str(city_data.get("world", ""))
 	var world_data := {}
+	var cal_rules := {}
 	if wid != "" and SettingsStore.list_world_ids().has(wid):
 		world_data = SettingsStore.load_world(wid)
-	return WeatherEngine.new(climate, wid, world_data, city_data)
+		cal_rules = SettingsStore.resolve_calendar_rules(world_data, str(city_data.get("calendar", "")))
+	return WeatherEngine.new(climate, wid, world_data, city_data, cal_rules)
 
 
 # —— 界面刷新 ——
@@ -415,14 +511,23 @@ func _refresh_day() -> void:
 
 
 func _refresh_month_panel() -> void:
-	month_title.text = UiText.f("%d 月气候背景", [sim_date.month])
+	# 气候列：公历 = 月序；历法 = climate_column（插入月继承 after 月的列，批复 1）
+	var col := int(sim_date.get("month", 1))
+	if not _cal_rules.is_empty():
+		col = CalendarRules.climate_column(_cal_rules, str(sim_date.get("id", "")))
+		if bool(sim_date.get("insert", false)):
+			month_title.text = UiText.f("%s 气候背景", [_month_name(_cal_rules, sim_date)])
+		else:
+			month_title.text = UiText.f("%d 月气候背景", [int(sim_date.get("month", col))])
+	else:
+		month_title.text = UiText.f("%d 月气候背景", [col])
 	for row in MONTH_ROWS:
 		var label: Label = month_value_labels.get(row[0], null)
 		if label == null:
 			continue
 		var v := NAN
 		if climate != null:
-			v = climate.month_value(row[0], sim_date.month)
+			v = climate.month_value(row[0], col)
 		var fmt: String = row[2]
 		label.text = "—" if is_nan(v) else (UiText.t(fmt) % v)  # 单位（“%.1f 天”这类）也走翻译
 
@@ -447,9 +552,12 @@ func _update_status() -> void:
 	var data_warn := ""
 	if not SettingsStore.data_writable():
 		data_warn = "　" + UiText.f("⚠ 数据目录不可写：%s（改动无法保存）——请把数据移到可写位置，或用 --data-dir=<路径> 指定", [SettingsStore.data_root()])
+	var cal_shown := str(ctx["cal_id"])
+	if str(ctx["alt_id"]) != "":
+		cal_shown += "／" + str(ctx["alt_id"])  # 副历法（批B 双历）
 	status_label.text = UiText.f("城市：%s（%.1f°, %.1f°, %.0fm · 世界 %s · 历法 %s · 时间系统 %s · 时区 %+d 分）　·　数据：%s　·　机制：三层种子 + 月度确定性生成（雨日锁定/降水对账/距平零和/露点中介）%s%s", [
 		_city_label(climate.city_name), float(cd.long), float(cd.lati), float(cd.alti),
-		world_shown, UiText.t(str(ctx["cal_id"])), UiText.t(str(ctx["times_id"])), int(cd.timez),
+		world_shown, cal_shown, UiText.t(str(ctx["times_id"])), int(cd.timez),
 		climate.source_path.get_file(), extra, skipped,
 	]) + data_warn
 
@@ -571,7 +679,11 @@ func _on_main_menu(id: int) -> void:
 			_apply_world_time()
 			_update_clock()
 		ID_CALENDAR:
-			calendar_panel.open(sim_date.duplicate())
+			calendar_panel.ui_lang = str(prefs.get("ui_lang", "zh"))
+			if _cal_rules.is_empty():
+				calendar_panel.open(sim_date.duplicate())
+			else:
+				calendar_panel.open_rules(_cal_rules, sim_date.duplicate())
 		ID_EDITOR:
 			_open_settings_editor()
 		ID_PREFS:
@@ -686,7 +798,16 @@ func _open_preferences() -> void:
 
 
 ## 日历跳转：换算目标日期与现实锚定日期的秒差加到世界时钟上——当日的时刻（几点几分）保持不变。
-func _on_calendar_day_picked(year: int, month: int, day: int) -> void:
+## 历法轨道按天数差换算（插入月/闰日经 entry_id 寻址）。
+func _on_calendar_day_picked(year: int, month: int, day: int, entry_id: String) -> void:
+	if not _cal_rules.is_empty():
+		var cur_dn := CalendarRules.day_from_unix(_cal_rules, int(sim_unix))
+		var tgt_dn := CalendarRules.date_to_day_id(_cal_rules, year, entry_id, day)
+		if tgt_dn >= 0:
+			sim_unix += float(tgt_dn - cur_dn) * 86400.0
+		_sync_date_from_clock()
+		_update_clock()
+		return
 	var cur := Time.get_unix_time_from_datetime_dict({
 		"year": int(sim_date.year), "month": int(sim_date.month), "day": int(sim_date.day),
 		"hour": 0, "minute": 0, "second": 0,

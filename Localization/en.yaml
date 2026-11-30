@@ -26,7 +26,7 @@ ui:
   3600×（1 秒 = 1 小时）: 3600× (1 s = 1 hour)
   600×（1 秒 = 10 分钟）: 600× (1 s = 10 min)
   60×（1 秒 = 1 分钟）: 60× (1 s = 1 min)
-  Climate/ 目录下的每个 CSV 视为一座城市。逐行一个月：12 个月值 + 键名（首列或末列均可，自动识别）+ 注释列（可省略）；月份表头行会被自动跳过。: Each CSV under Climate/ is one city. One row per month: 12 monthly values + a key (first or last column, auto-detected) + an optional comment column; a month-header row is skipped automatically.
+  Climate/ 目录下的每个 CSV 视为一座城市。每行一个月：月值列数不限（按行内数值段识别）+ 键名（首列或末列均可，自动识别）+ 注释列（可省略）；月份表头行会被自动跳过。: Each CSV under Climate/ is one city. One row per month: month values in any number of columns (detected from the numeric run) + a key (first or last column, auto-detected) + an optional comment column; a month-header row is skipped automatically.
   ID 不能包含斜杠、冒号或句点: ID cannot contain slashes, colons or dots
   res://Localization/<语言>.yaml —— 每个语言一个文件；分组 → 键 → 值（受限 YAML 子集）。ui 组是界面译文：键 = 中文原文: res://Localization/<lang>.yaml — one file per language; group → key → value (restricted YAML subset). The ui group holds UI translations: keys are the Chinese originals.
   · 另有 %d 个未映射键已原样保留: · %d unmapped key(s) kept as-is
@@ -296,7 +296,7 @@ ui:
   陆地 land: Land
   降水云系过境，出门记得带伞: Rain-bearing clouds passing; take an umbrella
   降雨可能: Chance of rain
-  随机评分筛选、气候现象（台风/寒潮等）、世界级气象（水晶雨等）、自定义历法规则。: Random scoring & filtering, climate phenomena (typhoons, cold waves…), world-level weather (crystal rain…), custom calendar rules.
+  随机评分筛选、气候现象（台风/寒潮等）、世界级气象（水晶雨等）。: Random scoring & filtering, climate phenomena (typhoons, cold waves…), world-level weather (crystal rain…).
   雨: Rain
   雪: Snow
   高压气团控制，天空晴朗: High-pressure air mass; clear skies
@@ -332,3 +332,12 @@ ui:
   内容包导入失败：%s: Failed to import the content pack: %s
   把 .ffw 内容包拷进 data/ffmods/（主界面「重新加载气候数据」后生效）: Copy the .ffw content pack into data/ffmods/ (takes effect after “Reload climate data”)
   把选定内容打包为单个 .ffw 内容包（内部目录与 data/ 同构）：放进 data/ffmods/ 即生效——同键覆盖、按文件名定优先级，语言文件只带相关键（补丁语义）: Bundle the selected content into a single .ffw pack (layout mirrors data/): drop it into data/ffmods/ to activate — same-key overrides, priority by filename, language files carry only the relevant keys (patch semantics)
+
+  · 世界可定义自定义历法（base_dates[].rules：固定天数/数列/表达式 + 插入月），城市可另挂副历法 calendar_alt。: · Worlds can define custom calendars (base_dates[].rules: fixed day counts, sequences, expressions + inserted months); cities can attach a secondary calendar via calendar_alt.
+  %d年%s%d日 %s  %s: %d %s %d %s  %s
+  %d年%s%d日: %d %s %d
+  %04d年%02d月%02d日: %04d-%02d-%02d
+  %d月: Month %d
+  %s 气候背景: %s climate
+  %d 年 %s: %d %s
+  %d 年: %d

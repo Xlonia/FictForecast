@@ -127,6 +127,7 @@ const CITY_DEFAULTS := {
 	"times": "",     # 引用世界 base_times 的 id；非法/空 → UTC
 	"timez": 0,      # 时区偏差（分钟）
 	"calendar": "",  # 引用世界 base_dates 的 id；非法/空 → 公历
+	"calendar_alt": "",  # 副历法（批B，可空）：引用另一条 base_dates 的 id，仅作显示（DeepSeek 双历方案）
 	"wallpaper": {}, # { 系列id: [路径, …] }
 	"effects": {},   # { 系列id: [标识, …] }
 	# 坐标锚定方式（m3.8 / 收官批复：新城市默认锚定图上位置——拖到哪就是哪）：
@@ -587,6 +588,25 @@ static func city_display_name(id: String, lang: String = DEFAULT_LANG) -> String
 ## 世界显示名：所选语言的 worlds.<id>，缺失回退 zh，仍缺失返回 ""。
 static func world_display_name(id: String, lang: String = DEFAULT_LANG) -> String:
 	return _loc_lookup("worlds", id, lang)
+
+
+## 通用组查找（批B：历法月份名走 Localization 的 months.<id>，沿同类回退链）。
+static func loc_text(group: String, key: String, lang: String) -> String:
+	return _loc_lookup(group, key, lang)
+
+
+## 世界 base_dates[] 条目里的历法规则（批B）：id 匹配且 rules 合法时返回归一化结果，否则 {}。
+static func resolve_calendar_rules(world: Dictionary, want_id: String) -> Dictionary:
+	if want_id.is_empty() or world.is_empty():
+		return {}
+	for bd in world.get("base_dates", []):
+		if str(bd.get("id", "")) != want_id:
+			continue
+		var rules = bd.get("rules", null)
+		if rules == null:
+			return {}
+		return CalendarRules.normalize(rules)
+	return {}
 
 
 ## 读 JSON 并与默认骨架合并。文件里缺的键取默认值——**容器类默认值必须深拷贝**：

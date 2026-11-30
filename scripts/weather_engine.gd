@@ -50,27 +50,80 @@ var climate: ClimateData
 var world_id := ""
 var world := {}   # Worlds/<id>.json（缺省字段走骨架默认）
 var city := {}    # Cities/<id>.json（lati/long 用于城市噪点）
+var calendar := {}  # 归一化历法规则（批B CalendarRules）；空 = 公历轨道
 var _month_cache := {}  # "y-m" -> month_report
 
 
-func _init(climate_data: ClimateData = null, world_id := "", world := {}, city := {}) -> void:
+func _init(climate_data: ClimateData = null, world_id := "", world := {}, city := {},
+		calendar_rules := {}) -> void:
 	climate = climate_data
 	self.world_id = world_id
 	self.world = world
 	self.city = city
+	calendar = calendar_rules
+
+
+func _cal_valid() -> bool:
+	return not calendar.is_empty() and calendar.has("months")
+
+
+## 该 entry 的气候列：历法轨道=climate_column（插入月继承 after 月，批复 1）；公历=月序本身。
+func _col(entry: Dictionary) -> int:
+	return CalendarRules.climate_column(calendar, str(entry.id)) if _cal_valid() else int(entry.mi)
+
+
+## 该月（entry）第 d 天的日期序号：历法轨道=相对锚日的天数；公历=stable_day_number。
+func _day_number(year: int, entry: Dictionary, d: int) -> int:
+	if _cal_valid():
+		return CalendarRules.date_to_day_id(calendar, year, str(entry.id), d)
+	return WorldRng.stable_day_number(year, int(entry.mi), d)
+
+
+## 三层种子。历法轨道用历法日序号直构（插入月不占月序，不能走公历月参数）；
+## 公历轨道与既有 world_seeds 逐字节一致。
+func _day_seeds(year: int, entry: Dictionary, d: int) -> Dictionary:
+	if not _cal_valid():
+		return WorldRng.world_seeds(world_id, year, int(entry.mi), d)
+	var nc := WorldRng.name_code(world_id)
+	var dn := _day_number(year, entry, d)
+	var ydn := CalendarRules.date_to_day(calendar, year, 1, 1)
+	return {
+		"year_seed": hash("%d|%d|%d" % [nc, ydn, 1]),
+		"month_seed": hash("%d|%d|%d" % [nc, dn - d + 1, 2]),
+		"day_seed": hash("%d|%d|%d" % [nc, dn, 3]),
+	}
+
+
+## year+month（公历）或 year+entry_id（历法，含插入月）→ 生成条目。
+func _resolve_entry(year: int, month: int, entry_id := "") -> Dictionary:
+	if _cal_valid():
+		for e in CalendarRules.layout(calendar, year):
+			if (not entry_id.is_empty() and str(e.id) == entry_id) \
+					or (entry_id.is_empty() and int(e.mi) == month):
+				return e
+		return {"id": str(month), "mi": maxi(month, 1), "insert": false, "days": 0}
+	return {"id": str(month), "mi": month, "insert": false, "days": _days_in_month(year, month)}
 
 
 ## 生成某一天的完整预报（同一天多次调用结果一致；整月共享一次月度生成）。
-func day_report(year: int, month: int, day: int) -> Dictionary:
+## 历法轨道下 entry_id 指定月份/插入月 id（插入月 days 可短至 1，日参数受其钳制）。
+func day_report(year: int, month: int, day: int, entry_id := "") -> Dictionary:
 	if climate == null:
 		return {
 			"sky": SkyKind.SUNNY, "snow": false, "high": NAN, "low": NAN,
 			"rain_prob": NAN, "precip_mm": 0.0, "sun_daily": NAN, "humidity": NAN,
 			"seed_key": "%04d-%02d-%02d" % [year, month, day],
 		}
-	var mr := month_report(year, month)
+	var entry := _resolve_entry(year, month, entry_id)
+	var mr := month_report(year, month, entry_id)
 	var idx := clampi(day, 1, mr["days"]) - 1
 	var e: Dictionary = mr["day_entries"][idx]
+	var seed_key := "%04d-%02d-%02d" % [year, month, day]
+	if _cal_valid():
+		var who := entry_id
+		if who.is_empty():
+			who = str(int(entry.mi))
+		seed_key = "%d|%s|%d" % [year, who, day]
 	return {
 		"sky": e["sky"],
 		"snow": e["snow"],
@@ -79,25 +132,27 @@ func day_report(year: int, month: int, day: int) -> Dictionary:
 		"rain_prob": mr["rain_prob"],       # 当月雨日占比（0..1）——确定性世界的“降雨可能”口径
 		"precip_mm": e["precip_mm"],
 		"wind": e["wind"],
-		"sun_daily": _blend("sunshine", month, day, year) / float(mr["days"]),
+		"sun_daily": _blend_entry("sunshine", entry, day, year) / float(mr["days"]),
 		"humidity": e["rh"],
-		"seed_key": "%04d-%02d-%02d" % [year, month, day],
+		"seed_key": seed_key,
 	}
 
 
 ## 整月确定性生成（带缓存）。结构上即未来评分筛选的“月度预生成”层。
-func month_report(year: int, month: int) -> Dictionary:
+func month_report(year: int, month: int, entry_id := "") -> Dictionary:
 	var key := "%04d-%02d" % [year, month]
+	if _cal_valid():
+		key = "%d|%s" % [year, entry_id]
 	if _month_cache.has(key):
 		return _month_cache[key]
-	var rep := _generate_month(year, month)
+	var rep := _generate_month(year, month, _resolve_entry(year, month, entry_id))
 	_month_cache[key] = rep
 	return rep
 
 
-func _generate_month(year: int, month: int) -> Dictionary:
-	var days := _days_in_month(year, month)
-	var seeds := WorldRng.world_seeds(world_id, year, month, 1)
+func _generate_month(year: int, month: int, entry: Dictionary) -> Dictionary:
+	var days := int(entry.days)
+	var seeds := _day_seeds(year, entry, 1)
 	var rng_year := WorldRng.rng_from_seed(seeds.year_seed)
 	var rng_month := WorldRng.rng_from_seed(seeds.month_seed)
 
@@ -114,7 +169,8 @@ func _generate_month(year: int, month: int) -> Dictionary:
 	var reconcile := clampf(_worldf("monthly_total_strength", 0.0), 0.0, 1.0)
 
 	# —— 1. 雨日布局（raint 锁定；月度种子洗牌）——
-	var rain_target := clampi(roundi(_month_value_or("rain_days", month, 0.0)), 0, days)
+	var col := _col(entry)
+	var rain_target := clampi(roundi(_col_value_or("rain_days", col, 0.0)), 0, days)
 	var order := range(days)
 	for i in range(days - 1, 0, -1):
 		var j := rng_month.randi_range(0, i)
@@ -126,14 +182,14 @@ func _generate_month(year: int, month: int) -> Dictionary:
 		rain_set[order[i] + 1] = true
 
 	# —— 月尺度气候目标 ——
-	var rmean_total := maxf(_month_value_or("precip", month, 0.0) * year_precip, 0.0)
+	var rmean_total := maxf(_col_value_or("precip", col, 0.0) * year_precip, 0.0)
 	var snow_ratio := clampf(
-		_month_value_or("snow_days", month, 0.0) / maxf(_month_value_or("rain_days", month, 1.0), 1.0),
+		_col_value_or("snow_days", col, 0.0) / maxf(_col_value_or("rain_days", col, 1.0), 1.0),
 		0.0, 1.0)
 	var td_month := _dewpoint_from(
-		_month_value_or("mean_temp", month,
-				(_month_value_or("high_temp", month, 15.0) + _month_value_or("low_temp", month, 5.0)) * 0.5),
-		_month_value_or("humidity", month, 70.0))
+		_col_value_or("mean_temp", col,
+				(_col_value_or("high_temp", col, 15.0) + _col_value_or("low_temp", col, 5.0)) * 0.5),
+		_col_value_or("humidity", col, 70.0))
 	var base_offset := year_temp_a + month_temp_a + city_offset
 
 	# —— 2/3. 逐日原始项（第一遍：只掷种子，不组装）——
@@ -145,7 +201,7 @@ func _generate_month(year: int, month: int) -> Dictionary:
 	var wind_roll := {}
 	var wind_base := _wind_base()
 	for d in range(1, days + 1):
-		var rng_d := WorldRng.rng_from_seed(WorldRng.world_seeds(world_id, year, month, d).day_seed)
+		var rng_d := WorldRng.rng_from_seed(_day_seeds(year, entry, d).day_seed)
 		raw_mm[d] = rng_d.randf_range(0.2, 8.0) if rain_set.has(d) else 0.0
 		raw_a[d] = rng_d.randfn(0.0, sigma)
 		sky_roll[d] = rng_d.randf()
@@ -158,7 +214,7 @@ func _generate_month(year: int, month: int) -> Dictionary:
 	var final_a := {}
 	var mean_a := 0.0
 	for d in range(1, days + 1):
-		var dn := WorldRng.stable_day_number(year, month, d)
+		var dn := _day_number(year, entry, d)
 		var a: float = lerpf(raw_a[d], WorldRng.smooth_day_noise(world_id, dn) * sigma * 1.2, smoothing)
 		final_a[d] = a
 		mean_a += a
@@ -183,15 +239,15 @@ func _generate_month(year: int, month: int) -> Dictionary:
 	var day_entries := []
 	for d in range(1, days + 1):
 		var anomaly: float = final_a[d]
-		var high := _blend("high_temp", month, d, year) + base_offset + anomaly
-		var low := _blend("low_temp", month, d, year) + base_offset + anomaly
+		var high := _blend_entry("high_temp", entry, d, year) + base_offset + anomaly
+		var low := _blend_entry("low_temp", entry, d, year) + base_offset + anomaly
 		var is_rain: bool = rain_set.has(d)
 		var sky := SkyKind.RAINY
 		var snow := false
 		var precip: float = raw_mm[d]
 		if not is_rain:
 			# 晴概率 = 日照标定 − 云量面偏置（云面高处更难晴）
-			var p_sunny := clampf((_blend("sunshine", month, d, year) / float(days)
+			var p_sunny := clampf((_blend_entry("sunshine", entry, d, year) / float(days)
 					- SUNNY_BASE) / SUNNY_DIV - _cloud_bias(), SUNNY_MIN, SUNNY_MAX)
 			sky = SkyKind.SUNNY if sky_roll[d] < p_sunny else SkyKind.CLOUDY
 		else:
@@ -209,8 +265,8 @@ func _generate_month(year: int, month: int) -> Dictionary:
 				high += 0.6
 				low -= 0.3
 		# 气象记录硬钳制（硬否决层，缺数据跳过）
-		var rec_high := _blend("record_high", month, d, year)
-		var rec_low := _blend("record_low", month, d, year)
+		var rec_high := _blend_entry("record_high", entry, d, year)
+		var rec_low := _blend_entry("record_low", entry, d, year)
 		if not is_nan(rec_high):
 			high = minf(high, rec_high)
 		if not is_nan(rec_low):
@@ -288,17 +344,47 @@ static func _next_month(month: int) -> int:
 	return 1 if month == 12 else month + 1
 
 
-## 气候值插值：月中央取本月纯值，靠近月初/月末时与相邻月份按窗口加权。
+## 气候值插值（公历轨道入口，保留旧签名）：月中央取本月纯值，靠月初/月末与相邻月份按窗口加权。
 func _blend(key: String, month: int, day: int, year: int) -> float:
+	return _blend_entry(key, {"id": str(month), "mi": month, "insert": false,
+			"days": _days_in_month(year, month)}, day, year)
+
+
+## 气候值插值（双轨）：历法轨道的邻月 = 年内布局相邻**有效**条目的气候列
+## （首尾跨年回卷到本年另一端；闰日这类短插入月天然几乎全窗口加权）。
+func _blend_entry(key: String, entry: Dictionary, day: int, year: int) -> float:
 	if climate == null:
 		return NAN
-	var days := _days_in_month(year, month)
-	var own := climate.month_value(key, month)
+	var days: int
+	var own_col: int
+	var nb_col: int
+	if _cal_valid():
+		days = int(entry.days)
+		own_col = _col(entry)
+		var ents := CalendarRules.active_months(calendar, year)
+		var idx := -1
+		for k in ents.size():
+			if str(ents[k].id) == str(entry.id):
+				idx = k
+				break
+		var prev_col := own_col
+		var next_col := own_col
+		if idx >= 0 and ents.size() > 1:
+			prev_col = CalendarRules.climate_column(calendar, str(ents[(idx - 1 + ents.size()) % ents.size()].id))
+			next_col = CalendarRules.climate_column(calendar, str(ents[(idx + 1) % ents.size()].id))
+		var fs := day - 0.5
+		var fe := days - day + 0.5
+		nb_col = prev_col if fs <= fe else next_col
+	else:
+		var month := int(entry.mi)
+		days = _days_in_month(year, month)
+		own_col = month
+		nb_col = _prev_month(month) if (day - 0.5) <= (days - day + 0.5) else _next_month(month)
+	var own := climate.month_value(key, own_col)
+	var neighbor := climate.month_value(key, nb_col)
 	var from_start := day - 0.5
 	var from_end := days - day + 0.5
 	var w_own := clampf(minf(from_start, from_end) / (BLEND_DAYS * 0.5), 0.0, 1.0)
-	var neighbor := climate.month_value(
-			key, (_prev_month(month) if from_start <= from_end else _next_month(month)))
 	if is_nan(own):
 		return neighbor
 	if is_nan(neighbor):
@@ -346,4 +432,10 @@ func _worldf(key: String, fallback: float) -> float:
 
 func _month_value_or(key: String, month: int, fallback: float) -> float:
 	var v := climate.month_value(key, month) if climate != null else NAN
+	return fallback if is_nan(v) else v
+
+
+## 按气候列取值（历法轨道）。
+func _col_value_or(key: String, col: int, fallback: float) -> float:
+	var v := climate.month_value(key, col) if climate != null else NAN
 	return fallback if is_nan(v) else v
