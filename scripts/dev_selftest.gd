@@ -482,6 +482,8 @@ func _init() -> void:
 	_run_calendar_section()
 	# —— 22. 0.0.2 批B：CSV N 列泛化 + 引擎历法空间 + 气候列继承 ——
 	_run_calendar_b_section()
+	# —— 23. 批C 前置：绝对周期（星期/日柱）、远年锚定、日期格式模板 ——
+	_run_cycles_section()
 	_finish()
 
 
@@ -617,14 +619,15 @@ func _run_calendar_section() -> void:
 	# 丙案（DeepSeek 折中）平年 12/12 但闰年 7/12 且引入无文本依据的 32 天伏月。
 	var leap_expr := ("31 + int((posmod(gy, 4) == 0 and posmod(gy, 100) != 0)"
 			+ " or posmod(gy, 400) == 0)")
+	# 月份 id 与阴历同为 m1..m12：阴历阳历同名（批复）——months.<id> 一个命名空间两历共用
 	var solar := CalendarRules.normalize({
 		"anchor": {"y": 10226, "m": 1, "d": 1, "g": {"y": 2026, "m": 2, "d": 4}},
 		"months": [
-			{"id": "nian", "days": 30}, {"id": "ying", "days": 30}, {"id": "hua", "days": 31},
-			{"id": "zhi", "days": 31}, {"id": "lu", "days": 31},
-			{"id": "yan", "days": {"expr": leap_expr}},
-			{"id": "fu", "days": 31}, {"id": "qiu", "days": 30}, {"id": "wu", "days": 30},
-			{"id": "shuang", "days": 30}, {"id": "xue", "days": 30}, {"id": "han", "days": 30},
+			{"id": "m1", "days": 30}, {"id": "m2", "days": 30}, {"id": "m3", "days": 31},
+			{"id": "m4", "days": 31}, {"id": "m5", "days": 31},
+			{"id": "m6", "days": {"expr": leap_expr}},
+			{"id": "m7", "days": 31}, {"id": "m8", "days": 30}, {"id": "m9", "days": 30},
+			{"id": "m10", "days": 30}, {"id": "m11", "days": 30}, {"id": "m12", "days": 30},
 		],
 	})
 	_check(not solar.is_empty(), "阳历规则合法")
@@ -777,6 +780,56 @@ func _run_calendar_b_section() -> void:
 	_check(not SettingsStore.resolve_calendar_rules(world, "x").is_empty(), "resolve：rules 条目")
 	_check(SettingsStore.resolve_calendar_rules(world, "g").is_empty(), "resolve：公历条目无 rules")
 	_check(SettingsStore.resolve_calendar_rules(world, "zz").is_empty(), "resolve：未知 id")
+
+
+## 23. 批C 前置批复：星期/日柱这类绝对锚定换算从时间戳直接取模、不经历法锚定；
+## 锚日可锚很远的日期（只是矫正系数）；日期格式偏好模板。
+func _run_cycles_section() -> void:
+	# 23.1 日柱：1949-10-01 甲子日校准；2000-01-01 戊午；逐日 +1 (mod 60)
+	var gz1: Dictionary = AbsoluteCycles.ganzhi_from_unix(
+			AbsoluteCycles.days_from_civil(1949, 10, 1) * 86400)
+	_check(str(gz1["name"]) == "甲子", "日柱校准：1949-10-01 = 甲子")
+	var gz2: Dictionary = AbsoluteCycles.ganzhi_from_unix(
+			AbsoluteCycles.days_from_civil(2000, 1, 1) * 86400)
+	_check(str(gz2["name"]) == "戊午", "日柱：2000-01-01 = 戊午")
+	var i1 := int(AbsoluteCycles.ganzhi_from_days(100)["index"])
+	var i2 := int(AbsoluteCycles.ganzhi_from_days(101)["index"])
+	_check((i2 - i1 + 60) % 60 == 1, "日柱逐日推进 (mod 60)")
+	# 23.2 星期：时间戳直取 = Sakamoto（0=周日）
+	var wd := AbsoluteCycles.weekday_from_unix(AbsoluteCycles.days_from_civil(2026, 11, 30) * 86400)
+	_check(wd == _sakamoto_local(2026, 11, 30), "星期时间戳直取 = Sakamoto")
+	# 23.3 days_from_civil 与 Time 对账（含闰/平/千年边界）
+	var dfc_fail := 0
+	for probe in [[1970, 1, 1], [2, 3, 1], [2000, 2, 29], [1900, 3, 1], [2026, 2, 12], [9999, 12, 31], [2028, 12, 31]]:
+		var a := AbsoluteCycles.days_from_civil(int(probe[0]), int(probe[1]), int(probe[2])) * 86400
+		var b := Time.get_unix_time_from_datetime_dict({
+			"year": int(probe[0]), "month": int(probe[1]), "day": int(probe[2]),
+			"hour": 0, "minute": 0, "second": 0,
+		})
+		if a != b:
+			dfc_fail += 1
+	_check(dfc_fail == 0, "days_from_civil 与 Time 对账 7 点（失败 %d）" % dfc_fail)
+	# 23.4 远年锚定：世元 6480 与负年（锚日不设年份上限）
+	var far := CalendarRules.normalize({
+		"anchor": {"y": 6480, "m": 1, "d": 1, "g": {"y": 6480, "m": 1, "d": 1}},
+		"months": [{"id": "a", "days": 30}, {"id": "b", "days": 30}],
+	})
+	_check(not far.is_empty(), "世元 6480 锚定合法")
+	_check(CalendarRules.date_to_day(far, 6481, 1, 1) == 60, "6481-1-1 = 锚后 60 天")
+	var neg := CalendarRules.normalize({
+		"anchor": {"y": -1000, "m": 2, "d": 15, "g": {"y": -1000, "m": 6, "d": 15}},
+		"months": [{"id": "a", "days": 30}, {"id": "b", "days": 30}],
+	})
+	_check(not neg.is_empty() and CalendarRules.date_to_day(neg, -1000, 2, 15) == 0,
+			"负年锚日合法且为 0 天")
+	# 23.5 日期格式模板渲染
+	var s := AbsoluteCycles.format_date("{y}年{name}{d}日 {wd}", 10226, 10, 24, "10月", "周一", "戊申")
+	_check(s == "10226年10月24日 周一", "模板渲染缺省口径")
+	_check(AbsoluteCycles.format_date("{y}-{mm}-{dd} {gz}", 10226, 3, 7, "", "", "甲子")
+			== "10226-03-07 甲子", "双零补位 + 日柱占位")
+	_check(AbsoluteCycles.format_date("{未知} {m}", 1, 2, 3, "", "", "") == "{未知} 2",
+			"未知占位符原样保留")
+	_check(str(SettingsStore.PREFS_DEFAULTS.get("date_format", "")) != "", "偏好含 date_format 默认")
 
 
 ## 独立 Sakamoto（不引用被测模块）：0=周日 … 6=周六。

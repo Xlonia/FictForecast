@@ -13,6 +13,8 @@ var prefs: Dictionary = {}  # 主界面传入的偏好字典（引用）
 @onready var ui_pick: OptionButton = $Panel/Column/UiRow/UiPick
 @onready var lang_pick: OptionButton = $Panel/Column/LangRow/LangPick
 @onready var sub_pick: OptionButton = $Panel/Column/SubRow/SubPick
+@onready var date_fmt_edit: LineEdit = $Panel/Column/DateFmtRow/DateFmtEdit
+@onready var date_fmt_preview: Label = $Panel/Column/DateFmtPreview
 @onready var opacity_slider: HSlider = $Panel/Column/OpacityRow/OpacitySlider
 @onready var opacity_value: Label = $Panel/Column/OpacityRow/OpacityValue
 @onready var close_btn: Button = $Panel/Column/Buttons/CloseBtn
@@ -24,6 +26,7 @@ func _ready() -> void:
 	ui_pick.item_selected.connect(_on_ui_picked)
 	lang_pick.item_selected.connect(_on_lang_picked)
 	sub_pick.item_selected.connect(_on_sub_picked)
+	date_fmt_edit.text_changed.connect(_on_date_fmt_changed)
 	opacity_slider.value_changed.connect(_on_opacity_changed)
 
 
@@ -55,6 +58,9 @@ func _sync() -> void:
 	_fill_lang_pick(ui_pick, str(prefs.get("ui_lang", "zh")))
 	_fill_lang_pick(lang_pick, name_lang)
 	_fill_sub_pick(str(prefs.get("city_sub_lang", "en")))
+
+	date_fmt_edit.text = str(prefs.get("date_format", SettingsStore.DEFAULT_DATE_FORMAT))
+	_show_date_preview()
 
 	opacity_slider.set_value_no_signal(float(prefs.get("panel_opacity", 0.9)))
 	_show_opacity()
@@ -138,6 +144,25 @@ func _on_opacity_changed(v: float) -> void:
 	prefs["panel_opacity"] = v
 	_show_opacity()
 	preference_changed.emit("panel_opacity")
+
+
+## 日期格式（批C 前置批复）：改模板即时刷新预览；主界面收到信号后重画时钟。
+func _on_date_fmt_changed(text: String) -> void:
+	prefs["date_format"] = text
+	_show_date_preview()
+	preference_changed.emit("date_format")
+
+
+## 预览：固定样例值套当前模板（月名走翻译回退，星期/日柱取绝对周期，避免演示字面量）。
+func _show_date_preview() -> void:
+	var fmt := str(prefs.get("date_format", SettingsStore.DEFAULT_DATE_FORMAT))
+	if fmt.strip_edges().is_empty():
+		fmt = SettingsStore.DEFAULT_DATE_FORMAT
+	var wd := UiText.t("周一")
+	var gz: String = AbsoluteCycles.ganzhi_from_unix(
+			AbsoluteCycles.days_from_civil(2026, 11, 30) * 86400)["name"]
+	date_fmt_preview.text = AbsoluteCycles.format_date(fmt, 10226, 10, 24,
+			UiText.f("%d月", [10]), wd, gz)
 
 
 func _show_opacity() -> void:

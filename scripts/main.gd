@@ -346,26 +346,35 @@ func _advance_time(seconds: float) -> void:
 func _update_clock() -> void:
 	var dt := Time.get_datetime_dict_from_unix_time(int(sim_unix))
 	time_of_day = float(dt.hour * 3600 + dt.minute * 60 + dt.second)
-	var line := ""
-	if not _cal_rules.is_empty():
-		# 自定义历法轨道：主历日期 + 星期从锚日顺推；副历法（若有）附在右侧
-		var wd := CalendarRules.weekday_of(_cal_rules,
-				CalendarRules.day_from_unix(_cal_rules, int(sim_unix)))
-		line = UiText.f("%d年%s%d日 %s  %s", [
-			int(sim_date.get("year", 0)), _month_name(_cal_rules, sim_date),
-			int(sim_date.get("day", 0)), UiText.t(WEEKDAY_NAMES[wd]),
-			"%02d:%02d:%02d" % [dt.hour, dt.minute, dt.second],
-		])
-	else:
-		var wd := _weekday(dt.year, dt.month, dt.day)
-		line = UiText.f("%04d年%02d月%02d日 %s  %02d:%02d:%02d", [
-			dt.year, dt.month, dt.day,
-			UiText.t(WEEKDAY_NAMES[wd]), dt.hour, dt.minute, dt.second,
-		])
+	var line := _clock_date_text(dt)
 	var alt := _alt_date_text()
 	if not alt.is_empty():
 		line += "　／　" + alt
-	clock_label.text = line
+	clock_label.text = line + "  " + ("%02d:%02d:%02d" % [dt.hour, dt.minute, dt.second])
+
+
+## 时钟日期部分：按偏好模板渲染（批C 前置批复「偏好设置可改日期格式」）。
+## 星期取绝对周期（从时间戳天数取模，不经历法锚定——批复口径）；月名走 months 组。
+func _clock_date_text(dt: Dictionary) -> String:
+	var wd := UiText.t(WEEKDAY_NAMES[AbsoluteCycles.weekday_from_unix(int(sim_unix))])
+	var gz: String = AbsoluteCycles.ganzhi_from_unix(int(sim_unix))["name"]
+	var fmt := str(prefs.get("date_format", SettingsStore.DEFAULT_DATE_FORMAT))
+	if fmt.strip_edges().is_empty():
+		fmt = SettingsStore.DEFAULT_DATE_FORMAT
+	if not _cal_rules.is_empty():
+		return AbsoluteCycles.format_date(fmt, int(sim_date.get("year", 0)),
+				_climate_month_ordinal(), int(sim_date.get("day", 0)),
+				_month_name(_cal_rules, sim_date), wd, gz)
+	return AbsoluteCycles.format_date(fmt, int(dt.year), int(dt.month), int(dt.day),
+			UiText.f("%d月", [int(dt.month)]), wd, gz)
+
+
+## 历法轨道的月序（插入月显示继承气候列的月序，便于 {m} 占位符有意义）。
+func _climate_month_ordinal() -> int:
+	if _cal_rules.is_empty():
+		return int(sim_date.get("month", 1))
+	var col := CalendarRules.climate_column(_cal_rules, str(sim_date.get("id", "")))
+	return col if col > 0 else int(sim_date.get("mi", 1))
 
 
 ## 月份显示名：Localization months.<id>（沿同类回退链）→ 插入月用 id → 基准月 “N 月”。
@@ -380,19 +389,26 @@ func _month_name(rules: Dictionary, date: Dictionary) -> String:
 
 
 ## 副历法日期（仅显示）：rules 条目按其锚日换算；公历条目按 offset_days 相对主历扣回。
+## 与主历同一模板渲染（星期/日柱为绝对周期，两历一致）。
 func _alt_date_text() -> String:
+	var wd := UiText.t(WEEKDAY_NAMES[AbsoluteCycles.weekday_from_unix(int(sim_unix))])
+	var gz: String = AbsoluteCycles.ganzhi_from_unix(int(sim_unix))["name"]
+	var fmt := str(prefs.get("date_format", SettingsStore.DEFAULT_DATE_FORMAT))
+	if fmt.strip_edges().is_empty():
+		fmt = SettingsStore.DEFAULT_DATE_FORMAT
 	if not _cal_rules_alt.is_empty():
 		var dn := CalendarRules.day_from_unix(_cal_rules_alt, int(sim_unix))
 		var dd := CalendarRules.day_to_date(_cal_rules_alt, dn)
-		return UiText.f("%d年%s%d日", [
-			int(dd.y), _month_name(_cal_rules_alt, {"id": str(dd.id), "mi": int(dd.mi), "insert": bool(dd.insert)}),
-			int(dd.d),
-		])
+		var name := _month_name(_cal_rules_alt, {
+			"id": str(dd.id), "mi": int(dd.mi), "insert": bool(dd.insert),
+		})
+		return AbsoluteCycles.format_date(fmt, int(dd.y), int(dd.mi), int(dd.d), name, wd, gz)
 	if _cal_alt_id == "":
 		return ""
 	var dt2 := Time.get_datetime_dict_from_unix_time(
 			int(sim_unix) + (_cal_alt_days - _cal_days_main) * 86400)
-	return UiText.f("%04d年%02d月%02d日", [dt2.year, dt2.month, dt2.day])
+	return AbsoluteCycles.format_date(fmt, int(dt2.year), int(dt2.month), int(dt2.day),
+			UiText.f("%d月", [int(dt2.month)]), wd, gz)
 
 
 @warning_ignore("integer_division")
@@ -846,6 +862,8 @@ func _on_preference_changed(key: String) -> void:
 			_rebuild_city_menu()
 			_refresh_day()
 			_save_prefs()
+		"date_format":
+			_update_clock()  # 模板即时生效；不用写盘（偏好写盘由统一防抖处理）
 		"panel_opacity":
 			_apply_panel_opacity()
 			_prefs_save_timer.start()

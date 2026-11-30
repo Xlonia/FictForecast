@@ -103,6 +103,32 @@ text = "城市副标题语言"
 layout_mode = 2
 size_flags_horizontal = 3
 
+[node name="DateFmtRow" type="HBoxContainer" parent="Panel/Column"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="DateFmtKey" type="Label" parent="Panel/Column/DateFmtRow"]
+custom_minimum_size = Vector2(180, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "日期格式"
+
+[node name="DateFmtEdit" type="LineEdit" parent="Panel/Column/DateFmtRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="DateFmtHint" type="Label" parent="Panel/Column"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.55, 0.62, 0.72, 1)
+theme_override_font_sizes/font_size = 13
+text = "占位符：{y}年 {m}月序 {d}日 {name}月份名 {wd}星期 {gz}日柱；双零补位用 {mm}/{dd}。"
+
+[node name="DateFmtPreview" type="Label" parent="Panel/Column"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.55, 0.62, 0.72, 1)
+theme_override_font_sizes/font_size = 13
+text = ""
+
 [node name="OpacityRow" type="HBoxContainer" parent="Panel/Column"]
 layout_mode = 2
 theme_override_constants/separation = 10

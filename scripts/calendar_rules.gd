@@ -137,7 +137,7 @@ static func _normalize_inner(src: Variant) -> Dictionary:
 	var gy := int(g.get("y", ay))
 	var gm := int(g.get("m", am))
 	var gd := int(g.get("d", ad))
-	if gy < 1 or gm < 1 or gm > 12 or gd < 1 or gd > 31:
+	if gm < 1 or gm > 12 or gd < 1 or gd > 31:
 		_reject("anchor.g 不是合法公历日期")
 		return {}
 	var ay_days := _eval_days((out["months"] as Array)[am - 1]["days"], ay, 0, 0, am, int(gy))
@@ -317,13 +317,11 @@ static func day_to_date(rules: Dictionary, day: int) -> Dictionary:
 	return {}
 
 
-## 锚日（g）的公历 0 时 UTC 秒数。
+## 锚日（g）的公历 0 时 UTC 秒数。proleptic 公历算式（AbsoluteCycles.days_from_civil），
+## 不收引擎年份上限——基准日期可以锚定很远的日期（批复：它只是矫正 offset 的系数）。
 static func anchor_unix(rules: Dictionary) -> int:
 	var g: Dictionary = rules.g
-	return Time.get_unix_time_from_datetime_dict({
-		"year": int(g.y), "month": int(g.m), "day": int(g.d),
-		"hour": 0, "minute": 0, "second": 0,
-	})
+	return AbsoluteCycles.days_from_civil(int(g.y), int(g.m), int(g.d)) * 86400
 
 
 ## 公历 unix 秒 → 天数（跨锚日前的负数合法）。

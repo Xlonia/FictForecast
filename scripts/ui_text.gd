@@ -150,6 +150,9 @@ static func scan_sources() -> Dictionary:
 	for fname in _files_in("res://scripts", "gd"):
 		if fname.begins_with("dev_") or fname == "climate_data.gd":
 			continue
+		if fname == "absolute_cycles.gd":
+			# 干支表等文化常量数据（{gz} 占位符输出），不是界面文案——整文件跳过
+			continue
 		_scan_script(_read("res://scripts".path_join(fname)), fname, out)
 	for fname in _files_in("res://scenes", "tscn"):
 		_scan_scene(_read("res://scenes".path_join(fname)), fname, out)

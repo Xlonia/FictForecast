@@ -106,6 +106,9 @@ const WORLD_DEFAULTS := {
 }
 
 ## 软件偏好（《幻想气象局.md》「软件系统设置」）。文件：user://preferences.json。
+## 日期格式模板（批复：偏好设置可改）默认值；占位符见 AbsoluteCycles.format_date。
+const DEFAULT_DATE_FORMAT := "{y}年{name}{d}日 {wd}"
+
 const PREFS_DEFAULTS := {
 	"default_city": "",       # 偏好城市：启动时默认展示的城市 ID；留空 = 上次展示的城市
 	"last_city": "",          # 上次展示的城市 ID（程序自动记录，启动时用它回填）
@@ -114,6 +117,7 @@ const PREFS_DEFAULTS := {
 	"city_sub_lang": "en",    # 城市副标题语言：主名旁边的小字；留空 = 不显示（0.0.1 收官批复：默认英语）
 	"map_import_copy": true,  # 导入参考图时复制到工程 Maps/<世界>/（世界文件夹整体拷走即可分享）
 	"panel_opacity": 0.9,     # 界面背景不透明度 0..1（1 = 完全不透明）
+	"date_format": DEFAULT_DATE_FORMAT,  # 日期格式模板（批C 前置批复：偏好设置可改）
 }
 
 const ANCHOR_LATLONG := "latlong"  # 经纬度为准：图上位置随地图配置移动
