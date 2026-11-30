@@ -477,7 +477,222 @@ func _init() -> void:
 	DirAccess.remove_absolute(test_root.path_join("Localization/zh.yaml"))
 	DirAccess.remove_absolute(test_root.path_join("ffmods/10_base.ffw"))
 	DirAccess.remove_absolute(test_root.path_join("ffmods/99_fix.ffw"))
+
+	# —— 21. 0.0.2 批A：自定义历法引擎（新正历阴历 19 年表对账 + 阳历公历推算）——
+	_run_calendar_section()
 	_finish()
+
+
+## 21. 新正历阴历 19 年表样本（aiTests/classic0.0.1/新正历_19年表_10226-10245.md 逐行转录）：
+## [年, 公历正月初一, 年长, 闰日, 大闰, 十二个月长]。10245 应与 10226 循环重合（周期 19）。
+const LUNAR_ROWS := [
+	[10226, "2026-02-12", 356, 2, 0, [30, 29, 30, 29, 30, 29, 30, 29, 30, 29, 30, 29]],
+	[10227, "2027-02-03", 358, 3, 0, [30, 29, 30, 29, 30, 30, 29, 30, 29, 30, 29, 30]],
+	[10228, "2028-01-27", 379, 3, 22, [29, 30, 29, 30, 29, 30, 29, 30, 30, 29, 30, 29]],
+	[10229, "2029-02-09", 356, 2, 0, [30, 29, 30, 29, 30, 29, 30, 29, 30, 29, 30, 29]],
+	[10230, "2030-01-31", 358, 3, 0, [30, 30, 29, 30, 29, 30, 29, 30, 29, 30, 29, 30]],
+	[10231, "2031-01-24", 378, 3, 21, [29, 30, 29, 30, 29, 30, 30, 29, 30, 29, 30, 29]],
+	[10232, "2032-02-06", 359, 4, 0, [30, 29, 30, 29, 30, 29, 30, 29, 30, 30, 29, 30]],
+	[10233, "2033-01-30", 380, 4, 22, [29, 30, 29, 30, 29, 30, 29, 30, 29, 30, 29, 30]],
+	[10234, "2034-02-14", 356, 2, 0, [29, 30, 30, 29, 30, 29, 30, 29, 30, 29, 30, 29]],
+	[10235, "2035-02-05", 358, 3, 0, [30, 29, 30, 29, 30, 29, 30, 30, 29, 30, 29, 30]],
+	[10236, "2036-01-29", 378, 3, 21, [29, 30, 29, 30, 29, 30, 29, 30, 29, 30, 30, 29]],
+	[10237, "2037-02-10", 356, 2, 0, [30, 29, 30, 29, 30, 29, 30, 29, 30, 29, 30, 29]],
+	[10238, "2038-02-01", 358, 3, 0, [30, 29, 30, 30, 29, 30, 29, 30, 29, 30, 29, 30]],
+	[10239, "2039-01-25", 379, 3, 22, [29, 30, 29, 30, 29, 30, 29, 30, 30, 29, 30, 29]],
+	[10240, "2040-02-08", 359, 4, 0, [30, 29, 30, 29, 30, 29, 30, 29, 30, 29, 30, 30]],
+	[10241, "2041-02-01", 379, 4, 21, [29, 30, 29, 30, 29, 30, 29, 30, 29, 30, 29, 30]],
+	[10242, "2042-02-15", 356, 2, 0, [29, 30, 29, 30, 30, 29, 30, 29, 30, 29, 30, 29]],
+	[10243, "2043-02-06", 358, 3, 0, [30, 29, 30, 29, 30, 29, 30, 29, 30, 30, 29, 30]],
+	[10244, "2044-01-30", 379, 3, 22, [29, 30, 29, 30, 29, 30, 29, 30, 29, 30, 29, 30]],
+	[10245, "2045-02-12", 356, 2, 0, [30, 29, 30, 29, 30, 29, 30, 29, 30, 29, 30, 29]],
+]
+
+
+func _run_calendar_section() -> void:
+	# 21.1 阴历：19 行样本转置出数列 → 重建规则 → 对账全部 20 年（含 10245 循环回卷）
+	var seqs: Array = []
+	for c in 12:
+		var s: Array = []
+		for k in 19:
+			s.append(int(LUNAR_ROWS[k][5][c]))
+		seqs.append(s)
+	var rd: Array = []
+	var dr: Array = []
+	for k in 19:
+		rd.append(int(LUNAR_ROWS[k][3]))
+		dr.append(int(LUNAR_ROWS[k][4]))
+	var months: Array = []
+	for c in 12:
+		months.append({"id": "m%d" % (c + 1), "days": {"seq": seqs[c], "from": 10226}})
+	var lunar := CalendarRules.normalize({
+		"anchor": {"y": 10226, "m": 1, "d": 1, "g": {"y": 2026, "m": 2, "d": 12}},
+		"months": months,
+		"inserts": [
+			{"after": "m6", "id": "runri", "when": "1", "days": {"seq": rd, "from": 10226}},
+			{"after": "runri", "id": "darun", "when": "1", "days": {"seq": dr, "from": 10226}},
+		],
+	})
+	_check(not lunar.is_empty(), "阴历规则合法")
+	if lunar.is_empty():
+		return
+	_check(CalendarRules.date_to_day(lunar, 10226, 1, 1) == 0, "锚日 = 0 天")
+	var total := 0
+	for row in LUNAR_ROWS:
+		var y: int = row[0]
+		var base: Array = []
+		var rdv := -1
+		var drv := -1
+		for e in CalendarRules.layout(lunar, y):
+			if e.insert:
+				if e.id == "runri":
+					rdv = e.days
+				elif e.id == "darun":
+					drv = e.days
+			else:
+				base.append(e.days)
+		_check(base == row[5], "%d 年十二个月长逐一对上" % y)
+		_check(rdv == int(row[3]), "%d 年闰日 = %d" % [y, row[3]])
+		_check(drv == int(row[4]), "%d 年大闰 = %d" % [y, row[4]])
+		_check(CalendarRules.days_in_year(lunar, y) == int(row[2]), "%d 年长 = %d" % [y, row[2]])
+		total += int(row[2])
+	_check(total == 7296, "20 年合计 7296 天（实际 %d）" % total)
+	# 公历锚定：逐年正月初一 ↔ 公历日期
+	var au := CalendarRules.anchor_unix(lunar)
+	_check(au == Time.get_unix_time_from_datetime_dict({
+		"year": 2026, "month": 2, "day": 12, "hour": 0, "minute": 0, "second": 0,
+	}), "锚日公历 = 2026-02-12")
+	var cum := 0
+	for row in LUNAR_ROWS:
+		var g := _parse_greg(str(row[1]))
+		var want := Time.get_unix_time_from_datetime_dict({
+			"year": g.x, "month": g.y, "day": g.z, "hour": 0, "minute": 0, "second": 0,
+		})
+		_check(CalendarRules.unix_from_day(lunar, cum) == want,
+				"%d 年正月初一 ↔ 公历 %s" % [row[0], row[1]])
+		cum += int(row[2])
+	# 逐日往返（含闰日/大闰日）
+	var rt_fail := 0
+	var dn_m6end := CalendarRules.date_to_day(lunar, 10228, 6, 30)
+	var dn_runri := CalendarRules.date_to_day_id(lunar, 10228, "runri", 1)
+	var dn_darun := CalendarRules.date_to_day_id(lunar, 10228, "darun", 1)
+	_check(dn_runri == dn_m6end + 1, "10228 闰日紧接六月末")
+	_check(dn_darun == dn_runri + 3, "10228 大闰紧接闰日（闰 3 天）")
+	for row in LUNAR_ROWS:
+		var y: int = row[0]
+		for mi in 12:
+			var md: int = int(row[5][mi])
+			for d in range(1, md + 1):
+				var dn := CalendarRules.date_to_day(lunar, y, mi + 1, d)
+				var back := CalendarRules.day_to_date(lunar, dn)
+				if dn < 0 or back.is_empty() or back.y != y or back.mi != mi + 1 or back.d != d:
+					rt_fail += 1
+		for d in range(1, int(row[3]) + 1):
+			var dn := CalendarRules.date_to_day_id(lunar, y, "runri", d)
+			var back := CalendarRules.day_to_date(lunar, dn)
+			if dn < 0 or back.is_empty() or back.id != "runri" or back.d != d:
+				rt_fail += 1
+		for d in range(1, int(row[4]) + 1):
+			var dn := CalendarRules.date_to_day_id(lunar, y, "darun", d)
+			var back := CalendarRules.day_to_date(lunar, dn)
+			if dn < 0 or back.is_empty() or back.id != "darun" or back.d != d:
+				rt_fail += 1
+	_check(rt_fail == 0, "7296 天逐日往返（失败 %d）" % rt_fail)
+	# 循环周期（批复 5）：10245 ≡ 10226、10225 ≡ 10244（mod 19，含 from 之前回卷）
+	_check(CalendarRules.layout(lunar, 10245) == CalendarRules.layout(lunar, 10226),
+			"10245 与 10226 循环重合")
+	_check(CalendarRules.layout(lunar, 10225) == CalendarRules.layout(lunar, 10244),
+			"10225 回卷等于 10244")
+	# 星期顺推
+	_check(CalendarRules.weekday_of(lunar, 0) == _sakamoto_local(2026, 2, 12), "锚日星期 = 公历星期")
+	_check(CalendarRules.weekday_of(lunar, 1) == _sakamoto_local(2026, 2, 13), "星期顺推一天")
+
+	# 21.2 阳历：从公历推算（批复 4）。锚 10226-1-1 = 2026-02-04（立春）；
+	# 固定月长 [30,30,31,31,31,M6,31,30,30,30,30,30]，M6 平年 31 / 闰年 32（400闰97）。
+	var leap_expr := ("31 + int((posmod(a + 2026, 4) == 0 and posmod(a + 2026, 100) != 0)"
+			+ " or posmod(a + 2026, 400) == 0)")
+	var solar := CalendarRules.normalize({
+		"anchor": {"y": 10226, "m": 1, "d": 1, "g": {"y": 2026, "m": 2, "d": 4}},
+		"months": [
+			{"id": "nian", "days": 30}, {"id": "ying", "days": 30}, {"id": "hua", "days": 31},
+			{"id": "zhi", "days": 31}, {"id": "lu", "days": 31},
+			{"id": "yan", "days": {"expr": leap_expr}},
+			{"id": "fu", "days": 31}, {"id": "qiu", "days": 30}, {"id": "wu", "days": 30},
+			{"id": "shuang", "days": 30}, {"id": "xue", "days": 30}, {"id": "han", "days": 30},
+		],
+	})
+	_check(not solar.is_empty(), "阳历规则合法")
+	if solar.is_empty():
+		return
+	var solar_fixed: Array = [30, 30, 31, 31, 31, 31, 31, 30, 30, 30, 30, 30]
+	var solar_base: Array = []
+	for e in CalendarRules.active_months(solar, 10227):
+		solar_base.append(e.days)
+	_check(solar_base == solar_fixed, "阳历平年月长表（寒月 30 天收尾）")
+	_check(CalendarRules.days_in_year(solar, 10227) == 365, "阳历平年 365 天")
+	_check(CalendarRules.days_in_year(solar, 10228) == 366, "阳历 10228 闰 366 天")
+	_check(CalendarRules.days_in_year(solar, 10200) == 366, "阳历 gy=2000 闰（%400）")
+	_check(CalendarRules.days_in_year(solar, 10300) == 365, "阳历 gy=2100 不闰（%100）")
+	_check(CalendarRules.date_to_day(solar, 10228, 6, 32) >= 0, "10228 有 6月32日")
+	_check(CalendarRules.date_to_day(solar, 10227, 6, 32) == -1, "平年无 6月32日")
+	var ny := Time.get_datetime_dict_from_unix_time(CalendarRules.unix_from_day(solar, 365))
+	_check(ny.year == 2027 and ny.month == 2 and ny.day == 4, "10227-1-1 = 2027-02-04 立春")
+
+	# 21.3 错误防御：拒绝非法规则；表达式失败/when 假 → 缺席，不崩、不随机
+	_check(CalendarRules.normalize({}).is_empty(), "空规则拒绝")
+	_check(CalendarRules.normalize("x").is_empty(), "非对象拒绝")
+	_check(CalendarRules.normalize({
+		"anchor": {"y": 1, "m": 1, "d": 1},
+		"months": [{"id": "a", "days": 30}, {"id": "a", "days": 30}],
+	}).is_empty(), "重复 id 拒绝")
+	_check(CalendarRules.normalize({
+		"anchor": {"y": 1, "m": 1, "d": 1},
+		"months": [{"id": "a", "days": {"seq": [30]}}],
+	}).is_empty(), "seq 缺 from 拒绝（批复 2）")
+	_check(CalendarRules.normalize({
+		"anchor": {"y": 1, "m": 1, "d": 1},
+		"months": [{"id": "a", "days": {"expr": "a +"}}],
+	}).is_empty(), "表达式解析失败拒绝")
+	var bad_run := CalendarRules.normalize({
+		"anchor": {"y": 1, "m": 1, "d": 1},
+		"months": [{"id": "a", "days": 30}, {"id": "b", "days": {"expr": "1 / 0"}}],
+	})
+	_check(not bad_run.is_empty()
+			and CalendarRules.days_in_year(bad_run, 1) == 30
+			and CalendarRules.date_to_day(bad_run, 1, 2, 1) == -1,
+			"表达式运行失败 → 0 天（缺席，确定性兜底）")
+	var when_off := CalendarRules.normalize({
+		"anchor": {"y": 1, "m": 1, "d": 1},
+		"months": [{"id": "a", "days": 30}],
+		"inserts": [{"after": "a", "id": "b", "when": "0", "days": 5}],
+	})
+	_check(not when_off.is_empty() and CalendarRules.days_in_year(when_off, 1) == 30,
+			"when=0 插入月缺席")
+	# 非整年锚日：锚在年中时，锚日仍为 0 天、向前可数到锚年前一年
+	var mid := CalendarRules.normalize({
+		"anchor": {"y": 5, "m": 2, "d": 10},
+		"months": [{"id": "a", "days": 30}, {"id": "b", "days": 30}],
+	})
+	_check(not mid.is_empty() and CalendarRules.date_to_day(mid, 5, 2, 10) == 0,
+			"年中锚日 = 0 天")
+	var back1 := CalendarRules.day_to_date(mid, -1)
+	_check(back1.y == 5 and back1.mi == 2 and back1.d == 9, "锚日前一天 = 5年2月9日")
+	var back40 := CalendarRules.day_to_date(mid, -40)
+	_check(back40.y == 4 and back40.mi == 2 and back40.d == 30, "跨年向前 = 4年2月30日")
+
+
+## 解析 "YYYY-MM-DD" → {x=年, y=月, z=日}。
+func _parse_greg(s: String) -> Dictionary:
+	var p := s.split("-")
+	return {"x": int(p[0]), "y": int(p[1]), "z": int(p[2])}
+
+
+## 独立 Sakamoto（不引用被测模块）：0=周日 … 6=周六。
+func _sakamoto_local(year: int, month: int, day: int) -> int:
+	const T := [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4]
+	var y := year - (1 if month < 3 else 0)
+	@warning_ignore("integer_division")
+	return posmod(y + y / 4 - y / 100 + y / 400 + T[month - 1] + day, 7)
 
 
 ## 自检用：写一个最小 .ffw（zip；user:// 与真实路径都先转 OS 路径）。

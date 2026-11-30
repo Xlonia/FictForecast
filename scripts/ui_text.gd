@@ -188,7 +188,8 @@ static func _scan_script(text: String, fname: String, out: Dictionary) -> void:
 		if stripped.begins_with("#"):
 			continue
 		if stripped.contains("push_error(") or stripped.contains("push_warning(") \
-				or stripped.contains("print(") or stripped.contains("printerr("):
+				or stripped.contains("print(") or stripped.contains("printerr(") \
+				or stripped.contains("_reject(") or stripped.contains("_reject_once("):
 			continue
 		var i := 0
 		var n := line.length()
