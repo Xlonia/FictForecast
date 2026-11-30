@@ -1,0 +1,15 @@
+{
+	"factions": {
+		"Gvedno": {
+			"calendar": "Xnidnisie_solar",
+			"calendar_alt": "Xnidnisie_lunar",
+			"cities": [
+				"lioepprosia",
+				"myksolonia"
+			],
+			"festivals": [
+				"Gvedno_common"
+			]
+		}
+	}
+}

@@ -143,6 +143,10 @@ var _form_syncing := false          # 表单回填期间屏蔽控件回写
 @onready var cal_rename_btn: Button = $Root/Column/Tabs/CalTab/CalTop/CalRenameBtn
 @onready var fest_rename_btn: Button = $Root/Column/Tabs/FestTab/FestTop/FestRenameBtn
 @onready var fac_rename_btn: Button = $Root/Column/Tabs/FacTab/FacTop/FacRenameBtn
+@onready var cal_base_check: CheckBox = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalBaseRow/CalBaseCheck
+@onready var res_world_pick: OptionButton = $Root/Column/Tabs/ResTab/ResTop/ResWorldPick
+@onready var res_refresh_btn: Button = $Root/Column/Tabs/ResTab/ResTop/ResRefreshBtn
+@onready var res_rows: VBoxContainer = $Root/Column/Tabs/ResTab/ResScroll/ResRows
 
 # —— 地图页：参考图 + 投影 + 经纬范围（挂在当前世界文档上）；城市定点（点击即存）——
 @onready var map_world_pick: OptionButton = $Root/Column/Tabs/MapTab/MapTop/MapWorldPick
@@ -262,6 +266,7 @@ var cal_entry_idx := -1  # 历法页当前 base_dates 下标（与世界页共�
 var _cal_syncing := false
 var _fest_syncing := false
 var _fac_syncing := false
+var res_world_id := ""   # 资源页当前世界（resources 附属文件，批D 批复）
 var phen_index := -1
 
 
@@ -315,6 +320,7 @@ func _ready() -> void:
 	_select_phen_world(world_ids[0] if not world_ids.is_empty() else "")
 	_select_fest_world(world_ids[0] if not world_ids.is_empty() else "")
 	_select_fac_world(world_ids[0] if not world_ids.is_empty() else "")
+	_select_res_world(world_ids[0] if not world_ids.is_empty() else "")
 	_build_map_tab()
 	_build_dialogs()
 	_connect_signals()
@@ -401,6 +407,7 @@ func _connect_signals() -> void:
 		s.value_changed.connect(func(_v: float) -> void: _on_cal_anchor_changed())
 	cal_month_add.pressed.connect(_on_cal_month_add)
 	cal_insert_add.pressed.connect(_on_cal_insert_add)
+	cal_base_check.toggled.connect(_on_cal_base_toggled)
 
 	# —— 节日页 ——
 	fest_world_pick.item_selected.connect(_on_fest_world_picked)
@@ -419,6 +426,10 @@ func _connect_signals() -> void:
 	fac_cal_pick.item_selected.connect(_on_fac_cal_picked)
 	fac_alt_pick.item_selected.connect(_on_fac_alt_picked)
 	fac_apply_btn.pressed.connect(_on_fac_apply)
+
+	# —— 资源页 ——
+	res_world_pick.item_selected.connect(_on_res_world_picked)
+	res_refresh_btn.pressed.connect(_rebuild_res_rows)
 
 	# —— 现象页 ——
 	phen_world_pick.item_selected.connect(_on_phen_world_picked)
@@ -497,9 +508,10 @@ func _set_tab_titles() -> void:
 	tabs.set_tab_title(2, UiText.t("历法"))
 	tabs.set_tab_title(3, UiText.t("节日"))
 	tabs.set_tab_title(4, UiText.t("势力"))
-	tabs.set_tab_title(5, UiText.t("现象"))
-	tabs.set_tab_title(6, UiText.t("地图"))
-	tabs.set_tab_title(7, UiText.t("本地化"))
+	tabs.set_tab_title(5, UiText.t("资源"))
+	tabs.set_tab_title(6, UiText.t("现象"))
+	tabs.set_tab_title(7, UiText.t("地图"))
+	tabs.set_tab_title(8, UiText.t("本地化"))
 
 
 func _build_dialogs() -> void:
@@ -690,7 +702,7 @@ func _dirty_keys() -> Array:
 ## 当前页正在编辑的文档；没有返回空串。
 func _tab_doc_key(tab: int) -> String:
 	match tab:
-		0, 2, 6:
+		0, 2, 7:
 			return "world:" + current_world_id
 		1:
 			return "city:" + current_city_id
@@ -698,7 +710,7 @@ func _tab_doc_key(tab: int) -> String:
 			return "fest:" + fest_world_id
 		4:
 			return "fac:" + fac_world_id
-		5:
+		6:
 			return "phen:" + phen_world_id
 	return "loc:" + _loc_lang
 
@@ -841,6 +853,7 @@ func _refresh_worlds() -> void:
 	_refresh_cal_picks()
 	_refresh_fest_worlds()
 	_refresh_fac_worlds()
+	_refresh_res_worlds()
 
 
 func _select_world(id: String) -> void:
@@ -1319,10 +1332,12 @@ func _cal_entry() -> Dictionary:
 func _rebuild_cal_entry_pick() -> void:
 	cal_entry_pick.clear()
 	var arr: Array = current_world.get("base_dates", [])
+	var cb := str(current_world.get("climate_base", ""))
 	for i in arr.size():
 		var e: Dictionary = arr[i]
 		var kind := UiText.t("规则历法") if e.has("rules") else UiText.t("公历锚定")
-		cal_entry_pick.add_item("%s（%s）" % [str(e.get("id", "")), kind], 0)
+		var base := UiText.t("［气候基准］") if str(e.get("id", "")) == cb else ""
+		cal_entry_pick.add_item("%s（%s）%s" % [str(e.get("id", "")), kind, base], 0)
 		cal_entry_pick.set_item_metadata(i, i)
 	if cal_entry_idx >= 0 and cal_entry_idx < arr.size():
 		cal_entry_pick.select(cal_entry_idx)
@@ -1354,6 +1369,8 @@ func _rebuild_cal_form() -> void:
 		cal_kind_pick.add_item(UiText.t("公历锚定（差天数）"), 0)
 		cal_kind_pick.add_item(UiText.t("规则历法（月表/插入月）"), 0)
 		cal_kind_pick.select(1 if is_rules else 0)
+		cal_base_check.set_pressed_no_signal(str(current_world.get("climate_base", "")) == str(e.get("id", "")))
+		cal_base_check.disabled = false
 		cal_offset_row.visible = not is_rules
 		cal_anchor_row.visible = is_rules
 		cal_months_section.visible = is_rules
@@ -1775,6 +1792,141 @@ func _on_fest_entry_add() -> void:
 	_rebuild_fest_entries()
 
 
+## 气候基准（批F 批复）：标记/取消本世界的伪公历条目；world 字段 climate_base。
+func _on_cal_base_toggled(pressed: bool) -> void:
+	if _cal_syncing or current_world.is_empty():
+		return
+	var e := _cal_entry()
+	if e.is_empty():
+		return
+	if pressed:
+		current_world["climate_base"] = str(e.get("id", ""))
+	else:
+		current_world["climate_base"] = ""
+	_rebuild_cal_entry_pick()
+	_update_cal_validity()
+
+
+# ———————— 资源页（批D 批复：属性/引用/分组标记/守护删除）——————
+
+func _refresh_res_worlds() -> void:
+	res_world_pick.clear()
+	for id in world_ids:
+		var disp := _zh_name("worlds", id)
+		res_world_pick.add_item(UiText.f(FMT_ID_NAME, [id, disp]) if not disp.is_empty() else id, 0)
+		res_world_pick.set_item_metadata(res_world_pick.item_count - 1, id)
+	if res_world_id == "" and not world_ids.is_empty():
+		res_world_id = world_ids[0]
+	for i in res_world_pick.item_count:
+		if str(res_world_pick.get_item_metadata(i)) == res_world_id:
+			res_world_pick.select(i)
+			break
+	_rebuild_res_rows()
+
+
+func _select_res_world(id: String) -> void:
+	res_world_id = id
+	_refresh_res_worlds()
+
+
+func _on_res_world_picked(index: int) -> void:
+	_select_res_world(str(res_world_pick.get_item_metadata(index)))
+
+
+func _rebuild_res_rows() -> void:
+	_clear_children(res_rows)
+	if res_world_id.is_empty():
+		return
+	var res: Dictionary = SettingsStore.load_world_resources(res_world_id)
+	var tags: Dictionary = res.get("tags", {})
+	for r in SettingsStore.resource_index(res_world_id):
+		var kind := str(r["kind"])
+		var rid := str(r["id"])
+		var tkey := "%s:%s" % [kind, rid]
+		var refs: Array = r["refs"]
+		var refs_text := "—"
+		if not refs.is_empty():
+			var parts := PackedStringArray()
+			for x in refs:
+				parts.append("%s:%s" % [str(x["kind"]), str(x["id"])])
+			refs_text = " ← " + "、".join(parts)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var key_lab := Label.new()
+		key_lab.text = "%s  %s" % [kind, rid]
+		key_lab.custom_minimum_size = Vector2(230, 0)
+		var note_lab := Label.new()
+		note_lab.text = str(r["note"])
+		note_lab.custom_minimum_size = Vector2(130, 0)
+		note_lab.add_theme_color_override("font_color", Color(0.55, 0.62, 0.72))
+		var refs_lab := Label.new()
+		refs_lab.text = refs_text
+		refs_lab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		refs_lab.add_theme_color_override("font_color", Color(0.55, 0.62, 0.72))
+		var tags_edit := LineEdit.new()
+		var tag_parts := PackedStringArray()
+		for x in tags.get(tkey, []):
+			tag_parts.append(str(x))
+		tags_edit.text = "、".join(tag_parts)
+		tags_edit.placeholder_text = "分组标记"
+		tags_edit.custom_minimum_size = Vector2(170, 0)
+		tags_edit.text_submitted.connect(func(t: String) -> void:
+			SettingsStore.set_resource_tags(res_world_id, tkey, t.split("、"))
+			_set_status(UiText.f("「%s」分组标记已保存", [rid])))
+		var rn := Button.new()
+		rn.text = "✎"
+		rn.pressed.connect(_open_res_rename.bind(kind, rid))
+		var del := Button.new()
+		del.text = "🗑"
+		del.disabled = kind == "city" or not refs.is_empty()
+		del.tooltip_text = UiText.t("仅无引用的实体可删除")
+		del.pressed.connect(func() -> void: _on_res_delete(kind, rid))
+		row.add_child(key_lab)
+		row.add_child(note_lab)
+		row.add_child(refs_lab)
+		row.add_child(tags_edit)
+		row.add_child(rn)
+		row.add_child(del)
+		res_rows.add_child(row)
+
+
+## 资源页重命名入口（bind 后缀参数，lambda 内不放 match）。
+func _open_res_rename(kind: String, rid: String) -> void:
+	match kind:
+		"calendar":
+			_open_rename("calendar", rid)
+		"felist":
+			_open_rename("felist", rid)
+		"fentry":
+			_open_rename("fentry", rid)
+		"faction":
+			_open_rename("faction", rid)
+		"city":
+			_open_rename("city", rid)
+
+
+func _on_res_delete(kind: String, rid: String) -> void:
+	var err: Error = ERR_INVALID_PARAMETER
+	match kind:
+		"calendar":
+			err = SettingsStore.delete_calendar(res_world_id, rid)
+		"felist":
+			err = SettingsStore.delete_festival_list(res_world_id, rid)
+		"fentry":
+			err = SettingsStore.delete_festival_entry(res_world_id, rid)
+		"faction":
+			err = SettingsStore.delete_faction(res_world_id, rid)
+	if err == OK:
+		_set_status(UiText.f("已删除 %s（无引用实体）", [rid]))
+		_rebuild_res_rows()
+		_refresh_cal_picks()
+		_refresh_fest_worlds()
+	elif err == ERR_BUSY:
+		_set_status(UiText.f("「%s」仍被引用——先解除引用（见引用列）再删除", [rid]))
+	else:
+		_set_status(UiText.f("删除失败（%d）", [err]))
+
+
 func _save_fest_tab() -> void:
 	if fest_world_id.is_empty():
 		_set_status(UiText.t("没有可保存的世界节日"))
@@ -1995,11 +2147,13 @@ func _on_save() -> void:
 		4:
 			_save_fac_tab()
 		5:
-			_save_phen_tab()
+			pass  # 资源页：标记/删除/重命名均为即时操作，无页级保存
 		6:
+			_save_phen_tab()
+		7:
 			# 地图配置是当前世界文档的一部分（与「世界」页共用同一份草稿）；城市定点则点击即存
 			_save_world_tab()
-		7:
+		8:
 			_save_loc_tab()
 
 
@@ -3867,6 +4021,8 @@ func _on_rename_confirmed() -> void:
 			err = SettingsStore.rename_calendar(current_world_id, _rename_old, new_id)
 		"felist":
 			err = SettingsStore.rename_festival_list(fest_world_id, _rename_old, new_id)
+		"fentry":
+			err = SettingsStore.rename_festival_entry(fest_world_id, _rename_old, new_id)
 		"faction":
 			err = SettingsStore.rename_faction(fac_world_id, _rename_old, new_id)
 		_:

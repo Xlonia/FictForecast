@@ -333,7 +333,6 @@ ui:
 
   · 世界可定义自定义历法（base_dates[].rules：固定天数/数列/表达式 + 插入月），城市可另挂副历法 calendar_alt。: · Worlds can define custom calendars (base_dates[].rules: fixed day counts, sequences, expressions + inserted months); cities can attach a secondary calendar via calendar_alt.
   %d月: Month %d
-  %s 气候背景: %s climate
   %d 年 %s: %d %s
   %d 年: %d
   日期格式: Date format
@@ -392,3 +391,14 @@ ui:
   已重命名 %s → %s（引用同步完成）: Renamed %s → %s (references synced)
   ✎ 重命名: ✎ Rename
   节日标注在日期后: Mark festivals after the date
+  刷新索引: Refresh index
+  世界伪公历（气候基准）—— 天数相差 = 公元1年1月1日起算的绝对日叠加，气候数据按本历法月份划分: World pseudo-Gregorian (climate base) — day offset = absolute days added from AD 1 Jan 1; climate rows follow this calendar's months
+  资源库：全部实体的属性与引用情况；分组标记存 Worlds/<世界>.resources.json；✎ 重命名引用同步；🗑 仅无引用实体可删（伪公历不可删）。: Resource library: properties & references of every entity; tags live in Worlds/<world>.resources.json; ✎ rename syncs references; 🗑 only unreferenced entities can be deleted (the pseudo-Gregorian base cannot).
+  分组标记: group tags
+  仅无引用的实体可删除: only unreferenced entities can be deleted
+  ［气候基准］: [climate base]
+  「%s」分组标记已保存: Group tags of '%s' saved
+  已删除 %s（无引用实体）: Deleted %s (unreferenced entity)
+  「%s」仍被引用——先解除引用（见引用列）再删除: '%s' is still referenced — remove references (see refs column) before deleting
+  删除失败（%d）: Delete failed (%d)
+  资源: Resources

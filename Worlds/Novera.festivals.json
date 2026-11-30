@@ -4,7 +4,7 @@
 			{
 				"cal": "Xnidnisie_solar",
 				"d": 1.0,
-				"id": "furi",
+				"id": "Volnitzna",
 				"mid": "m6"
 			}
 		],
@@ -12,19 +12,19 @@
 			{
 				"cal": "Xnidnisie_solar",
 				"d": 1.0,
-				"id": "xinnian",
+				"id": "Xniniia",
 				"mid": "m1"
 			},
 			{
 				"cal": "Xnidnisie_lunar",
 				"d": 15.0,
-				"id": "shuinian",
+				"id": "Xlonausav",
 				"mid": "m4"
 			},
 			{
 				"cal": "Xnidnisie_solar",
 				"d": 15.0,
-				"id": "qiuyujie",
+				"id": "Niciuheusza",
 				"mid": "m8"
 			}
 		],
@@ -32,7 +32,7 @@
 			{
 				"cal": "Xnidnisie_lunar",
 				"d": 1.0,
-				"id": "furi",
+				"id": "Volnitzna",
 				"mid": "m6"
 			}
 		]

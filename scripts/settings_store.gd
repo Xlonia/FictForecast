@@ -101,6 +101,7 @@ const WORLD_DEFAULTS := {
 	"month_smoothing": 0.5,      # 月内噪音平滑度 0..1——“让它稳定或者平滑一些”
 	"monthly_total_strength": 0.0,   # 月总量对账强度 0..1——“凑齐降水和月积温”
 	"phenomena_spread_days": 7.0,    # 现象出现日期离散（正态 σ·天）——“分布系数由用户来调整”
+	"climate_base": "",      # 世界伪公历（气候基准）= base_dates 里的条目 id；空 = 现实公历（批F 批复）
 	"annual_compensation": 0.0,      # 年度补偿强度 0..1——异常雨热三步中和的 AB/B 步骤（引擎未实装，先摆位）
 	"map": {},  # 世界参考图与投影 { image, projection, lon_span, lat_top, lat_bottom, center_long }——骨架见 MapProjection.DEFAULTS
 }
@@ -1015,3 +1016,243 @@ static func rename_faction(world_id: String, old_id: String, new_id: String) -> 
 			save_city(cid, cd)
 	_rename_loc_key("factions", old_id, new_id)
 	return OK
+
+## 世界伪公历（气候基准，批F 批复）：climate_base 指向的 base_dates 条目。
+## offset_days 语义 = 「天数相差」——公元1年1月1日起算的绝对日叠加；rules 空 = 现实公历。
+static func get_climate_base(world: Dictionary) -> Dictionary:
+	var want := str(world.get("climate_base", ""))
+	if want.is_empty():
+		return {"id": "", "rules": {}, "offset_days": 0}
+	for bd in world.get("base_dates", []):
+		if str(bd.get("id", "")) == want:
+			return {
+				"id": want,
+				"rules": CalendarRules.normalize(bd.get("rules", {})),
+				"offset_days": int(bd.get("offset_days", 0)),
+			}
+	return {"id": "", "rules": {}, "offset_days": 0}
+
+
+## 节日条目重命名（批D 批复第四本名）：全列表扫描改 id + festivals 本地化键同步。
+## 各列表的重复条目（并集去重语义下的同一节日）一起改。
+static func rename_festival_entry(world_id: String, old_id: String, new_id: String) -> Error:
+	if new_id.is_empty() or old_id == new_id:
+		return ERR_INVALID_PARAMETER
+	var fest := load_world_festivals(world_id)
+	var lists: Dictionary = fest.get("lists", {})
+	var found := false
+	for lid in lists.keys():
+		for e in lists[lid]:
+			if str(e.get("id", "")) == new_id:
+				return ERR_ALREADY_EXISTS
+	for lid in lists.keys():
+		var entries: Array = lists[lid]
+		for e in entries:
+			if str(e.get("id", "")) == old_id:
+				e["id"] = new_id
+				found = true
+	if not found:
+		return ERR_DOES_NOT_EXIST
+	save_world_festivals(world_id, fest)
+	_rename_loc_key("festivals", old_id, new_id)
+	return OK
+
+
+# ———————— 资源库（批D 批复：属性/引用情况查询，重命名与删除不出错，分组标记）——————
+## 分组标记存 Worlds/<世界>.resources.json（{"tags": {"<kind>:<id>": [组名…]}}）；
+## 引用情况由 resource_index 现算（不落盘，永不失真）。
+
+const RESOURCES_DEFAULTS := {"tags": {}}
+
+
+static func resources_path(world_id: String) -> String:
+	return worlds_dir().path_join(world_id + ".resources.json")
+
+
+static func load_world_resources(world_id: String) -> Dictionary:
+	var t2 := FfwPacks.read_data_text("Worlds/%s.resources.json" % world_id)
+	if t2 != "":
+		var parsed = JSON.parse_string(t2)
+		if typeof(parsed) == TYPE_DICTIONARY:
+			return _complete_json(parsed, RESOURCES_DEFAULTS)
+	return _load_json(resources_path(world_id), RESOURCES_DEFAULTS)
+
+
+static func save_world_resources(world_id: String, data: Dictionary) -> Error:
+	if not data.has("tags") or typeof(data["tags"]) != TYPE_DICTIONARY:
+		push_error("save_world_resources 拒绝写入：数据缺少 tags 字典（%s）" % resources_path(world_id))
+		return ERR_INVALID_DATA
+	return _save_json(resources_path(world_id), data)
+
+
+static func set_resource_tags(world_id: String, ref_key: String, tags: Array) -> Error:
+	var res := load_world_resources(world_id)
+	var tg: Dictionary = res.get("tags", {})
+	var clean: Array = []
+	for x in tags:
+		var s := str(x).strip_edges()
+		if not s.is_empty():
+			clean.append(s)
+	if clean.is_empty():
+		tg.erase(ref_key)
+	else:
+		tg[ref_key] = clean
+	res["tags"] = tg
+	return save_world_resources(world_id, res)
+
+
+## 资源索引（批D 批复）：世界全部可命名/可删除实体 + 谁引用了它。
+## 行 = {"kind", "id", "key", "refs": [{"kind", "id"}…], "note"}。
+static func resource_index(world_id: String) -> Array:
+	var out: Array = []
+	if not list_world_ids().has(world_id):
+		return out
+	var w := load_world(world_id)
+	var cb_id := str(w.get("climate_base", ""))
+	var cities := {}
+	var factions := {}
+	var fest_lists := {}
+	var fest_entries := {}
+	for cid in list_city_ids():
+		var cd := load_city(cid)
+		if str(cd.get("world", "")) == world_id:
+			cities[str(cid)] = cd
+	var fac_all := load_world_factions(world_id)
+	for fid in fac_all.get("factions", {}).keys():
+		factions[str(fid)] = fac_all["factions"][fid]
+	var fest := load_world_festivals(world_id)
+	for lid in fest.get("lists", {}).keys():
+		fest_lists[str(lid)] = fest["lists"][lid]
+		for e in fest["lists"][lid]:
+			fest_entries[str(e.get("id", ""))] = {"list": str(lid), "cal": str(e.get("cal", "")),
+					"mid": str(e.get("mid", "")), "d": int(e.get("d", 1))}
+	for bd in w.get("base_dates", []):
+		var cid := str(bd.get("id", ""))
+		var refs: Array = []
+		for cid2 in cities:
+			var cd: Dictionary = cities[cid2]
+			if str(cd.get("calendar", "")) == cid or str(cd.get("calendar_alt", "")) == cid:
+				refs.append({"kind": "city", "id": cid2})
+		for fid in factions:
+			var f: Dictionary = factions[fid]
+			if str(f.get("calendar", "")) == cid or str(f.get("calendar_alt", "")) == cid:
+				refs.append({"kind": "faction", "id": fid})
+		for lid in fest_lists:
+			for e in fest_lists[lid]:
+				if str(e.get("cal", "")) == cid:
+					refs.append({"kind": "fentry", "id": str(e.get("id", ""))})
+		var note := "greg"
+		if typeof(bd.get("rules", null)) == TYPE_DICTIONARY:
+			note = "rules"
+		if cid == cb_id:
+			note += "+base"
+		out.append({"kind": "calendar", "id": cid, "key": "calendar:" + cid,
+				"refs": refs, "note": note})
+	for lid in fest_lists:
+		var refs: Array = []
+		for cid2 in cities:
+			if (cities[cid2].get("festivals", []) as Array).has(lid):
+				refs.append({"kind": "city", "id": cid2})
+		for fid in factions:
+			if (factions[fid].get("festivals", []) as Array).has(lid):
+				refs.append({"kind": "faction", "id": fid})
+		out.append({"kind": "felist", "id": str(lid), "key": "felist:" + str(lid),
+				"refs": refs, "note": "%d" % (fest_lists[lid] as Array).size()})
+	for eid in fest_entries.keys():
+		var fe: Dictionary = fest_entries[eid]
+		out.append({"kind": "fentry", "id": eid, "key": "fentry:" + eid,
+				"refs": [{"kind": "felist", "id": fe["list"]}],
+				"note": "%s·%s·%d" % [fe["cal"], fe["mid"], fe["d"]]})
+	for fid in factions:
+		var refs: Array = []
+		for mc in factions[fid].get("cities", []):
+			refs.append({"kind": "city", "id": str(mc)})
+		out.append({"kind": "faction", "id": fid, "key": "faction:" + fid,
+				"refs": refs, "note": ""})
+	for cid in cities:
+		var refs: Array = []
+		for fid in factions:
+			if (factions[fid].get("cities", []) as Array).has(cid):
+				refs.append({"kind": "faction", "id": fid})
+		out.append({"kind": "city", "id": cid, "key": "city:" + cid,
+				"refs": refs, "note": str(cities[cid].get("calendar", ""))})
+	return out
+
+
+## 删除守护（批D 批复「方便不出错地删除」）：仍有引用的实体拒绝删除。
+static func delete_festival_list(world_id: String, list_id: String) -> Error:
+	var fest := load_world_festivals(world_id)
+	var lists: Dictionary = fest.get("lists", {})
+	if not lists.has(list_id):
+		return ERR_DOES_NOT_EXIST
+	for cid in list_city_ids():
+		var cd := load_city(cid)
+		if str(cd.get("world", "")) == world_id and (cd.get("festivals", []) as Array).has(list_id):
+			return ERR_BUSY
+	var fac_all := load_world_factions(world_id)
+	for fid in fac_all.get("factions", {}).keys():
+		if (fac_all["factions"][fid].get("festivals", []) as Array).has(list_id):
+			return ERR_BUSY
+	lists.erase(list_id)
+	fest["lists"] = lists
+	return save_world_festivals(world_id, fest)
+
+
+## 节日条目删除：从所有列表移除该 id 的条目（本地化名保留——名称可复用/查历史）。
+static func delete_festival_entry(world_id: String, entry_id: String) -> Error:
+	var fest := load_world_festivals(world_id)
+	var lists: Dictionary = fest.get("lists", {})
+	var found := false
+	for lid in lists.keys():
+		var entries: Array = lists[lid]
+		var kept: Array = []
+		for e in entries:
+			if str(e.get("id", "")) == entry_id:
+				found = true
+			else:
+				kept.append(e)
+		lists[lid] = kept
+	if not found:
+		return ERR_DOES_NOT_EXIST
+	fest["lists"] = lists
+	return save_world_festivals(world_id, fest)
+
+
+static func delete_faction(world_id: String, faction_id: String) -> Error:
+	var fdata := load_world_factions(world_id)
+	var factions: Dictionary = fdata.get("factions", {})
+	if not factions.has(faction_id):
+		return ERR_DOES_NOT_EXIST
+	factions.erase(faction_id)
+	fdata["factions"] = factions
+	return save_world_factions(world_id, fdata)
+
+
+static func delete_calendar(world_id: String, cal_id: String) -> Error:
+	var w := load_world(world_id)
+	if str(w.get("climate_base", "")) == cal_id:
+		return ERR_BUSY
+	var idx := -1
+	var arr: Array = w.get("base_dates", [])
+	for i in arr.size():
+		if str(arr[i].get("id", "")) == cal_id:
+			idx = i
+	if idx < 0:
+		return ERR_DOES_NOT_EXIST
+	for cid in list_city_ids():
+		var cd := load_city(cid)
+		if str(cd.get("world", "")) == world_id and (
+				str(cd.get("calendar", "")) == cal_id or str(cd.get("calendar_alt", "")) == cal_id):
+			return ERR_BUSY
+	var fac_all := load_world_factions(world_id)
+	for fid in fac_all.get("factions", {}).keys():
+		var f: Dictionary = fac_all["factions"][fid]
+		if str(f.get("calendar", "")) == cal_id or str(f.get("calendar_alt", "")) == cal_id:
+			return ERR_BUSY
+	for lid in load_world_festivals(world_id).get("lists", {}).keys():
+		for e in load_world_festivals(world_id)["lists"][lid]:
+			if str(e.get("cal", "")) == cal_id:
+				return ERR_BUSY
+	arr.remove_at(idx)
+	w["base_dates"] = arr
+	return save_world(world_id, w)

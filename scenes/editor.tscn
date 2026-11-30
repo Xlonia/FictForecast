@@ -490,6 +490,14 @@ text = "历法类型"
 layout_mode = 2
 size_flags_horizontal = 3
 
+[node name="CalBaseRow" type="HBoxContainer" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="CalBaseCheck" type="CheckBox" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalBaseRow"]
+layout_mode = 2
+text = "世界伪公历（气候基准）—— 天数相差 = 公元1年1月1日起算的绝对日叠加，气候数据按本历法月份划分"
+
 [node name="CalOffsetRow" type="HBoxContainer" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm"]
 layout_mode = 2
 theme_override_constants/separation = 8
@@ -769,6 +777,36 @@ theme_override_constants/separation = 4
 [node name="FacApplyBtn" type="Button" parent="Root/Column/Tabs/FacTab/FacScroll/FacForm"]
 layout_mode = 2
 text = "⇊ 下发分配到成员城市（城市页仍可单城覆盖）"
+
+[node name="ResTab" type="VBoxContainer" parent="Root/Column/Tabs"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="ResTop" type="HBoxContainer" parent="Root/Column/Tabs/ResTab"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="ResWorldPick" type="OptionButton" parent="Root/Column/Tabs/ResTab/ResTop"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="ResRefreshBtn" type="Button" parent="Root/Column/Tabs/ResTab/ResTop"]
+layout_mode = 2
+text = "刷新索引"
+
+[node name="ResScroll" type="ScrollContainer" parent="Root/Column/Tabs/ResTab"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="ResRows" type="VBoxContainer" parent="Root/Column/Tabs/ResTab/ResScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
+
+[node name="ResHint" type="Label" parent="Root/Column/Tabs/ResTab"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.55, 0.62, 0.72, 1)
+text = "资源库：全部实体的属性与引用情况；分组标记存 Worlds/<世界>.resources.json；✎ 重命名引用同步；🗑 仅无引用实体可删（伪公历不可删）。"
 
 [node name="PhenTab" type="VBoxContainer" parent="Root/Column/Tabs"]
 layout_mode = 2

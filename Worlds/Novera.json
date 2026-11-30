@@ -13,9 +13,9 @@
 				"anchor": {
 					"d": 1.0,
 					"g": {
-						"d": 4.0,
-						"m": 2.0,
-						"y": 2026.0
+						"y": 10240,
+						"m": 7,
+						"d": 29
 					},
 					"m": 1.0,
 					"y": 10226.0
@@ -43,7 +43,7 @@
 					},
 					{
 						"days": {
-							"expr": "31 + int((posmod(gy, 4) == 0 and posmod(gy, 100) != 0) or posmod(gy, 400) == 0)"
+							"expr": "31 + int((posmod(y, 4) == 0 and posmod(y, 100) != 0) or posmod(y, 400) == 0)"
 						},
 						"id": "m6"
 					},
@@ -81,9 +81,9 @@
 				"anchor": {
 					"d": 1.0,
 					"g": {
-						"d": 12.0,
-						"m": 2.0,
-						"y": 2026.0
+						"y": 10240,
+						"m": 8,
+						"d": 6
 					},
 					"m": 1.0,
 					"y": 10226.0
@@ -496,5 +496,6 @@
 	"month_temp_sigma": 2.2,
 	"monthly_total_strength": 0.0,
 	"phenomena_spread_days": 7.0,
-	"seed": ""
+	"seed": "",
+	"climate_base": "Xnidnisie"
 }

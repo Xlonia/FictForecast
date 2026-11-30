@@ -57,3 +57,23 @@ static func format_date(fmt: String, year: int, month_i: int, day: int,
 
 static func _days_from_unix(unix: int) -> int:
 	return int(floor(float(unix) / 86400.0))
+
+
+## unix 天数 → proleptic 公历日期（Hinnant 逆变换；整除语义与 C++ 一致）。
+## 世界伪公历（气候基准）的绝对日换算用——天数相差叠加后的日期反推。
+static func civil_from_days(z: int) -> Dictionary:
+	z += 719468
+	var era: int = (z if z >= 0 else z - 146096) / 146097
+	var doe := z - era * 146097
+	var yoe := (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+	var y := yoe + era * 400
+	var doy := doe - (365 * yoe + yoe / 4 - yoe / 100)
+	var mp := (5 * doy + 2) / 153
+	var dd := doy - (153 * mp + 2) / 5 + 1
+	var m := mp + 3 if mp < 10 else mp - 9
+	return {"y": y + (1 if m <= 2 else 0), "m": m, "d": dd}
+
+
+## 公元1年1月1日起算的绝对天数（unix 天数 + 719468）——世界「天数相差」的叠加基底。
+static func days_since_year_one(unix: int) -> int:
+	return _days_from_unix(unix) + 719468

@@ -1,10 +1,13 @@
 {
 	"alti": 137.0,
 	"anchor": "latlong",
-	"calendar": "Xnidnisie",
-	"calendar_alt": "",
+	"calendar": "Xnidnisie_solar",
+	"calendar_alt": "Xnidnisie_lunar",
 	"effects": {},
-	"festivals": [],
+	"festivals": [
+		"Gvedno_common",
+		"Hihay_Genesza_furi"
+	],
 	"lati": 34.61,
 	"long": 114.04,
 	"map_x": 0.0,

@@ -490,6 +490,8 @@ func _init() -> void:
 	_run_faction_section()
 	# —— 26. 批D：重命名（引用同步——世界/城市/历法/节日列表/势力）——
 	_run_rename_section()
+	# —— 27. 批F：世界伪公历（气候基准/天数相差/绝对日种子）+ 节日条目重命名 + 资源索引 ——
+	_run_pseudo_section()
 	_finish()
 
 
@@ -1070,4 +1072,94 @@ func _run_rename_section() -> void:
 	DirAccess.remove_absolute(root.path_join("Cities"))
 	DirAccess.remove_absolute(root.path_join("Climate"))
 	DirAccess.remove_absolute(root.path_join("Localization"))
+	DirAccess.remove_absolute(root)
+
+
+## 27. 批F：伪公历引擎（气候基准/天数相差/种子绑绝对公历日）+ 条目重命名 + 资源索引。
+func _run_pseudo_section() -> void:
+	# 27.1 公元纪日往返
+	var cf_fail := 0
+	for probe: Array in [[1970, 1, 1], [1, 1, 2], [2026, 2, 4], [9999, 12, 31], [2000, 2, 29]]:
+		var dv := AbsoluteCycles.days_from_civil(int(probe[0]), int(probe[1]), int(probe[2]))
+		var back := AbsoluteCycles.civil_from_days(dv)
+		if int(back.y) != int(probe[0]) or int(back.m) != int(probe[1]) or int(back.d) != int(probe[2]):
+			cf_fail += 1
+	_check(cf_fail == 0, "civil_from_days 往返 5 点（失败 %d）" % cf_fail)
+	_check(AbsoluteCycles.days_since_year_one(0) == 719468, "公元1年起算基底 719468（1970-01-01）")
+	# 27.2 伪公历引擎：4 个月伪世界 + 天数相差 3000277
+	var cd := ClimateData.load_from_text(
+		"tmean,10,20,30,40
+thigh,15,25,35,45
+tlow,5,15,25,35
+raint,1,2,3,4
+sunlight_h,6,7,8,9
+humidity,70,60,50,40
+", "p4")
+	var pseudo := CalendarRules.normalize({
+		"anchor": {"y": 3000, "m": 1, "d": 1, "g": {"y": 2000, "m": 1, "d": 1}},
+		"months": [
+			{"id": "p1", "days": 90}, {"id": "p2", "days": 90},
+			{"id": "p3", "days": 90}, {"id": "p4", "days": 95},
+		],
+	})
+	_check(not pseudo.is_empty(), "伪公历规则合法")
+	var e := WeatherEngine.new(cd, "pw", {}, {}, pseudo, 3000277)
+	var r1 := e.day_report(3001, 2, 10)
+	var r2 := e.day_report(3001, 2, 10)
+	_check(r1["high"] == r2["high"] and r1["low"] == r2["low"], "伪公历空间逐日确定性")
+	_check(is_finite(r1["high"]), "伪公历空间生成（高温有限）")
+	_check(int(e.month_report(3001, 2)["days"]) == 90, "伪公历月长 = 90")
+	_check(int(e.month_report(3001, 4)["days"]) == 95, "伪公历 4 月长 = 95（气候行数=伪公历月数）")
+	_check(r1["high"] != e.day_report(3002, 2, 10)["high"], "跨伪年同月日天气互异（绝对日不同）")
+	var e0 := WeatherEngine.new(cd, "pw", {}, {}, pseudo, 0)
+	_check(r1["high"] != e0.day_report(3001, 2, 10)["high"],
+			"天数相差改变绝对日 → 种子不同（同伪日期）")
+	# 27.3 节日条目重命名 + 资源索引（临时数据根）
+	var root := "user://ff_selftest_res"
+	OS.set_environment("FF_DATA_DIR", ProjectSettings.globalize_path(root))
+	DirAccess.make_dir_recursive_absolute(SettingsStore.worlds_dir())
+	DirAccess.make_dir_recursive_absolute(SettingsStore.cities_dir())
+	DirAccess.make_dir_recursive_absolute(SettingsStore.climate_dir())
+	DirAccess.make_dir_recursive_absolute(SettingsStore.loc_dir())
+	SettingsStore.save_world("rw3", {"seed": 1, "base_times": [], "base_dates": [
+		{"id": "a", "offset_days": 0}], "climate_base": "a"})
+	SettingsStore.save_world_festivals("rw3", {"lists": {"A": [{"id": "f1", "cal": "a", "mid": "a", "d": 1}],
+			"B": [{"id": "f1", "cal": "a", "mid": "a", "d": 2}]}})
+	SettingsStore.save_localization_file(SettingsStore.loc_path("zh"), {"festivals": {"f1": "某节"}})
+	var cf2 := FileAccess.open(SettingsStore.climate_dir().path_join("cc.csv"), FileAccess.WRITE)
+	cf2.store_string("tmean,10,10,10,10,10,10,10,10,10,10,10,10
+")
+	cf2.close()
+	SettingsStore.save_city("cc", {"world": "rw3", "calendar": "a", "calendar_alt": "", "festivals": ["A"]})
+	_check(SettingsStore.rename_festival_entry("rw3", "f1", "F1x") == OK, "条目重命名（跨列表同 id 一起改）")
+	var fest := SettingsStore.load_world_festivals("rw3")
+	_check(str(fest["lists"]["A"][0]["id"]) == "F1x" and str(fest["lists"]["B"][0]["id"]) == "F1x",
+			"两列表条目 id 均已改")
+	_check(SettingsStore.load_localization_file(SettingsStore.loc_path("zh")).data.get("festivals", {}).has("F1x"),
+			"festivals 本地化键同步")
+	var idx := SettingsStore.resource_index("rw3")
+	var kinds := {}
+	for row in idx:
+		kinds[str(row["kind"])] = str(row["id"])
+	_check(kinds.has("calendar") and kinds.has("fentry") and kinds.has("city"), "资源索引含历法/条目/城市")
+	var cal_row := {}
+	for row in idx:
+		if str(row["kind"]) == "calendar":
+			cal_row = row
+	_check((cal_row["refs"] as Array).size() >= 2, "历法引用计数（城市 + 节日条目）")
+	_check(str(cal_row["note"]).contains("base"), "气候基准标记进索引")
+	_check(SettingsStore.set_resource_tags("rw3", "felist:A", [" 桂正 ", "通用"]) == OK, "分组标记写入")
+	var res := SettingsStore.load_world_resources("rw3")
+	_check((res["tags"]["felist:A"] as Array) == ["桂正", "通用"], "分组标记去空白落盘")
+	_check(SettingsStore.delete_calendar("rw3", "a") == ERR_BUSY, "守护删除：伪公历/被引用历法拒绝")
+	_check(SettingsStore.delete_festival_entry("rw3", "F1x") == OK, "条目删除（无引用检查）")
+	OS.set_environment("FF_DATA_DIR", "")
+	DirAccess.remove_absolute(root.path_join("Worlds").path_join("rw3.json"))
+	DirAccess.remove_absolute(root.path_join("Worlds").path_join("rw3.festivals.json"))
+	DirAccess.remove_absolute(root.path_join("Worlds").path_join("rw3.resources.json"))
+	DirAccess.remove_absolute(root.path_join("Cities").path_join("cc.json"))
+	DirAccess.remove_absolute(root.path_join("Climate").path_join("cc.csv"))
+	DirAccess.remove_absolute(root.path_join("Localization").path_join("zh.yaml"))
+	for sub in ["Worlds", "Cities", "Climate", "Localization"]:
+		DirAccess.remove_absolute(root.path_join(sub))
 	DirAccess.remove_absolute(root)
