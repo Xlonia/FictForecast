@@ -94,6 +94,7 @@ var _form_syncing := false          # 表单回填期间屏蔽控件回写
 @onready var effect_rows: VBoxContainer = $Root/Column/Tabs/CityTab/Scroll/Form/EffectSection/Rows
 @onready var effect_add_btn: Button = $Root/Column/Tabs/CityTab/Scroll/Form/EffectSection/AddBtn
 @onready var alt_pick: OptionButton = $Root/Column/Tabs/CityTab/Scroll/Form/SystemRow/AltPick
+@onready var alt_sub_pick: OptionButton = $Root/Column/Tabs/CityTab/Scroll/Form/AltSubRow/AltSubPick
 @onready var fest_boxes: VBoxContainer = $Root/Column/Tabs/CityTab/Scroll/Form/FestSection/Boxes
 
 # —— 历法页（批C：历法定义在世界、城市只引用；专有标签页）——
@@ -409,6 +410,7 @@ func _connect_signals() -> void:
 	times_pick.item_selected.connect(_on_times_picked)
 	calendar_pick.item_selected.connect(_on_calendar_picked)
 	alt_pick.item_selected.connect(_on_alt_picked)
+	alt_sub_pick.item_selected.connect(_on_alt_sub_picked)
 	name_edit.text_changed.connect(_on_city_name_changed)
 	long_spin.value_changed.connect(_on_geo_spin_changed)
 	lati_spin.value_changed.connect(_on_geo_spin_changed)
@@ -1152,6 +1154,7 @@ func _select_city(id: String) -> void:
 	timez_spin.value = float(int(current_city.get("timez", 0)))
 	_refresh_world_ref_pick()
 	_rebuild_system_picks()
+	_sync_alt_sub()
 	_rebuild_dict_rows(wall_rows, "wallpaper", UiText.t("壁纸路径，逗号分隔"))
 	_rebuild_dict_rows(effect_rows, "effects", UiText.t("效果标识，逗号分隔"))
 	_update_geo_inputs()
@@ -1161,7 +1164,7 @@ func _select_city(id: String) -> void:
 
 func _form_controls() -> Array:
 	return [world_ref_pick, name_edit, long_spin, lati_spin, alti_spin, timez_spin,
-			times_pick, calendar_pick, alt_pick, wall_add_btn, effect_add_btn]
+			times_pick, calendar_pick, alt_pick, alt_sub_pick, wall_add_btn, effect_add_btn]
 
 
 func _set_city_form_enabled(enabled: bool) -> void:
@@ -1309,6 +1312,28 @@ func _on_alt_picked(index: int) -> void:
 	if current_city.is_empty():
 		return
 	current_city["calendar_alt"] = str(alt_pick.get_item_metadata(index))
+
+
+
+## 副历法下标格式（批K 批复 1b）：城市字段 alt_sub——日历面板每天下方标注另一历法的日期，
+## 月首日显示月份名（如中国阴历的「正月」）。空 = 不显示。
+func _sync_alt_sub() -> void:
+	alt_sub_pick.clear()
+	for cfg: Array in [["（不显示）", ""], ["汉字数字", "hanzi"], ["罗马数字", "roman"], ["阿拉伯数字", "arabic"]]:
+		alt_sub_pick.add_item(UiText.t(str(cfg[0])), 0)
+		alt_sub_pick.set_item_metadata(alt_sub_pick.item_count - 1, str(cfg[1]))
+	var want := str(current_city.get("alt_sub", "hanzi"))
+	var sel := 0
+	for i in alt_sub_pick.item_count:
+		if str(alt_sub_pick.get_item_metadata(i)) == want:
+			sel = i
+	alt_sub_pick.select(sel)
+
+
+func _on_alt_sub_picked(index: int) -> void:
+	if _form_syncing or current_city.is_empty():
+		return
+	current_city["alt_sub"] = str(alt_sub_pick.get_item_metadata(index))
 
 
 func _on_city_name_changed(text: String) -> void:

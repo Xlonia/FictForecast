@@ -493,6 +493,7 @@ func _init() -> void:
 	# —— 27. 批F：世界伪公历（气候基准/天数相差/绝对日种子）+ 节日条目重命名 + 资源索引 ——
 	_run_pseudo_section()
 	_run_batch_j_section()
+	_run_batch_k_section()
 	_finish()
 
 
@@ -1345,3 +1346,19 @@ func _run_batch_j_section() -> void:
 	_check(CalendarRules.year_start_day(core6n, 5000) == 0, "year_start_day 公开包装（锚年原点 = 0）")
 	_check(CalendarRules.year_start_day(core6n, 5001) == 182, "year_start_day 跨年累计（5001 年首 = 锚年 182 天）")
 	_check(CalendarRules.month_mean_lengths(core6n).size() == 6, "month_mean_lengths 采样（6 月）")
+
+
+## 29. 批K：副历法下标数字词法（汉字数字 / 罗马数字）。
+func _run_batch_k_section() -> void:
+	_check(AbsoluteCycles.hanzi_numeral(1) == "一" and AbsoluteCycles.hanzi_numeral(9) == "九"
+			and AbsoluteCycles.hanzi_numeral(10) == "十" and AbsoluteCycles.hanzi_numeral(14) == "十四"
+			and AbsoluteCycles.hanzi_numeral(20) == "二十" and AbsoluteCycles.hanzi_numeral(21) == "二十一"
+			and AbsoluteCycles.hanzi_numeral(30) == "三十" and AbsoluteCycles.hanzi_numeral(39) == "三十九",
+			"汉字数字词法（副历法下标，批K 批复 1b）")
+	_check(AbsoluteCycles.roman_numeral(1) == "I" and AbsoluteCycles.roman_numeral(4) == "IV"
+			and AbsoluteCycles.roman_numeral(9) == "IX" and AbsoluteCycles.roman_numeral(14) == "XIV"
+			and AbsoluteCycles.roman_numeral(40) == "XL" and AbsoluteCycles.roman_numeral(90) == "XC"
+			and AbsoluteCycles.roman_numeral(2026) == "MMXXVI",
+			"罗马数字词法（减写法，副历法下标）")
+	_check(AbsoluteCycles.hanzi_numeral(0) == "0" and AbsoluteCycles.roman_numeral(4000) == "4000",
+			"越界回退阿拉伯数字")

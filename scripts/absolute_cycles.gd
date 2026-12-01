@@ -77,3 +77,42 @@ static func civil_from_days(z: int) -> Dictionary:
 ## 公元1年1月1日起算的绝对天数（unix 天数 + 719468）——世界「天数相差」的叠加基底。
 static func days_since_year_one(unix: int) -> int:
 	return _days_from_unix(unix) + 719468
+
+
+# —— 数字词法（批K 批复 1b：副历法下标格式；词表为数据而非界面文案）——
+
+const _HANZI_DIGITS := ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"]
+
+## 汉字数字（1..99）：一 / 十 / 十一 / 二十 / 二十一 / 三十；越界回退阿拉伯数字。
+static func hanzi_numeral(n: int) -> String:
+	if n < 1 or n > 99:
+		return str(n)
+	if n < 10:
+		return _HANZI_DIGITS[n]
+	@warning_ignore("integer_division")
+	var shi := n / 10
+	var ge := n % 10
+	var out := ""
+	if shi == 1:
+		out = "十"
+	else:
+		out = _HANZI_DIGITS[shi] + "十"
+	if ge > 0:
+		out += _HANZI_DIGITS[ge]
+	return out
+
+
+const _ROMAN_PAIRS := [["M", 1000], ["CM", 900], ["D", 500], ["CD", 400], ["C", 100],
+	["XC", 90], ["L", 50], ["XL", 40], ["X", 10], ["IX", 9], ["V", 5], ["IV", 4], ["I", 1]]
+
+## 罗马数字（1..3999，减写法）；越界回退阿拉伯数字。
+static func roman_numeral(n: int) -> String:
+	if n < 1 or n > 3999:
+		return str(n)
+	var out := ""
+	var v := n
+	for pair in _ROMAN_PAIRS:
+		while v >= int(pair[1]):
+			out += str(pair[0])
+			v -= int(pair[1])
+	return out

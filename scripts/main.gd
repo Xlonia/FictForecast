@@ -212,6 +212,8 @@ func _ready() -> void:
 	prefs_panel.prefs = prefs
 	prefs_panel.preference_changed.connect(_on_preference_changed)
 	calendar_panel.date_picked.connect(_on_calendar_day_picked)
+	calendar_panel.swap_requested.connect(_on_calendar_swap)
+	calendar_panel.ann_changed.connect(_on_calendar_ann)
 	calendar_panel.now_requested.connect(func() -> void:
 		_apply_world_time()
 		_update_clock())
@@ -442,22 +444,108 @@ func _today_festival_names() -> Array:
 	return out
 
 
-## 日历面板的节日下标来源（批复：翻月即推算）——按面板所示历法轨道过滤。
-## 签名注意：Callable.bind 把历法 id 追加在调用参数之后（year, entry_id 在前）。
-func _festival_marks_for(year: int, entry_id: String, cal_id: String) -> Dictionary:
+## 日历面板的节日下标来源（批H：翻月即推算；批K 批复 1a：**跨历法合并**）——
+## 城市挂有的两条历法轨道的节日都标在正在显示的格子上（桂正两历并用：副历法节日
+## 同屏显示，如现实中国的春节与元旦同日同屏）。panel 侧传入轨道与本条目天数：
+## provider 签名 = (year, entry_id, mi, days, track)。
+func _festival_marks_for(year: int, entry_id: String, mi: int, days: int, track: int) -> Dictionary:
 	var out := {}
 	if climate == null:
 		return out
 	var cd := SettingsStore.load_city(climate.city_name)
 	var ulang := str(prefs.get("ui_lang", "zh"))
-	for e in SettingsStore.festivals_for_city(cd):
-		if str(e["cal"]) != cal_id or str(e["mid"]) != entry_id:
+	var id_d := _cal_main_id if track == 0 else _cal_alt_id
+	var id_o := _cal_alt_id if track == 0 else _cal_main_id
+	var fests := SettingsStore.festivals_for_city(cd)
+	var names := {}
+	for e in fests:
+		var eid := str(e["id"])
+		var n := SettingsStore.loc_text("festivals", eid, ulang)
+		names[eid] = n if not n.is_empty() else eid
+	# 本轨道节日（批H 口径：按显示条目取）
+	for e in fests:
+		if str(e["cal"]) == id_d and str(e["mid"]) == entry_id:
+			_add_mark(out, int(e["d"]), names[str(e["id"])])
+	# 跨轨道节日：逐日换算到另一历法，命中的节日并入同一天
+	var track_o := 1 - track
+	for d in range(1, days + 1):
+		var od := _convert_across(year, mi, d, track, track_o)
+		if od.is_empty():
 			continue
-		var n := SettingsStore.loc_text("festivals", str(e["id"]), ulang)
-		var name := n if not n.is_empty() else str(e["id"])
-		var dd := int(e["d"])
-		out[dd] = (str(out[dd]) + "、" + name) if out.has(dd) else name  # 同日多节日并列
+		for e in fests:
+			if str(e["cal"]) == id_o and str(e["mid"]) == str(od.id) and int(e["d"]) == int(od.d):
+				_add_mark(out, d, names[str(e["id"])])
 	return out
+
+
+func _add_mark(out: Dictionary, day: int, mark: String) -> void:
+	# 同日多节日并列（顿号）；同节日名去重
+	if (out.get(day, "") as String).contains(mark):
+		return
+	out[day] = (str(out[day]) + "、" + mark) if out.has(day) else mark
+
+
+## 跨历法日期换算（批K）：显示轨道 from 的日期 → 锚历帧天数 → 轨道 to 的日期。
+## 公历条目轨道（无 rules）经现实公历日 + 条目偏移（时区 <1 天不参与日期粒度换算）。
+func _convert_across(year: int, mi: int, day: int, from_track: int, to_track: int) -> Dictionary:
+	var rf: Dictionary = _cal_rules if from_track == 0 else _cal_rules_alt
+	var rt: Dictionary = _cal_rules if to_track == 0 else _cal_rules_alt
+	var gad_f: int = _cal_main_gad if from_track == 0 else _cal_alt_gad
+	var gad_t: int = _cal_main_gad if to_track == 0 else _cal_alt_gad
+	var off_f: int = _cal_days_main if from_track == 0 else _cal_alt_days
+	var off_t: int = _cal_days_main if to_track == 0 else _cal_alt_days
+	var ad := 0
+	if rf.is_empty():
+		var real_days := AbsoluteCycles.days_from_civil(year, mi, day) - off_f
+		ad = CalendarRules.day_from_unix(_anchor_rules, real_days * 86400)
+	else:
+		ad = CalendarRules.date_to_day(rf, year, mi, day) + gad_f
+	if rt.is_empty():
+		var real2: int = int(CalendarRules.unix_from_day(_anchor_rules, ad) / 86400.0) + off_t
+		var c := AbsoluteCycles.civil_from_days(real2)
+		return {"y": int(c.y), "mi": int(c.m), "d": int(c.d), "id": str(c.m), "insert": false}
+	var dd := CalendarRules.day_to_date(rt, ad - gad_t)
+	if dd.is_empty():
+		return {}
+	return {"y": int(dd.y), "mi": int(dd.mi), "d": int(dd.d), "id": str(dd.id),
+			"insert": bool(dd.insert)}
+
+
+## 打开日历面板（批K：track 0=主历 1=副历；副历法下标格式随城市 alt_sub）。
+func _open_calendar_panel(track: int, cur: Dictionary) -> void:
+	var cd := SettingsStore.load_city(climate.city_name) if climate != null else {}
+	var sub := str(cd.get("alt_sub", "hanzi"))
+	var ann := bool(prefs.get("cal_panel_ann", true))
+	calendar_panel.ui_lang = str(prefs.get("ui_lang", "zh"))
+	calendar_panel.mark_provider = _festival_marks_for
+	calendar_panel.date_convert = _convert_across
+	var rules_d: Dictionary = _cal_rules if track == 0 else _cal_rules_alt
+	var rules_o: Dictionary = _cal_rules_alt if track == 0 else _cal_rules
+	if rules_d.is_empty():
+		calendar_panel.open({"year": int(cur.get("year", 2026)), "month": int(cur.get("month", 1)),
+				"day": int(cur.get("day", 1))}, rules_o, sub, ann)
+	else:
+		calendar_panel.open_rules(rules_d, cur, rules_o, track, sub, ann)
+
+
+## 主⇄副切换（批复 1b 模式一）：正在看的日期跨历法换算后以另一轨道重开。
+func _on_calendar_swap(view: Dictionary) -> void:
+	var track := int(view.get("track", 0))
+	var other := _convert_across(int(view.get("year", 2026)), int(view.get("mi", 1)),
+			int(view.get("day", 1)), track, 1 - track)
+	if other.is_empty():
+		return
+	_open_calendar_panel(1 - track, {
+		"year": int(other.y), "mi": int(other.mi), "d": int(other.d),
+		"id": str(other.id), "insert": bool(other.get("insert", false)),
+	})
+
+
+## 副历法下标开关（面板级；主界面持久化到偏好，走防抖）。
+func _on_calendar_ann(enabled: bool) -> void:
+	prefs["cal_panel_ann"] = enabled
+	if _prefs_save_timer != null:
+		_prefs_save_timer.start()
 
 
 ## 月份显示名：Localization months.<id>（沿同类回退链）→ 插入月用 id → 基准月 “N 月”。
@@ -801,12 +889,15 @@ func _on_main_menu(id: int) -> void:
 			_apply_world_time()
 			_update_clock()
 		ID_CALENDAR:
-			calendar_panel.ui_lang = str(prefs.get("ui_lang", "zh"))
-			calendar_panel.mark_provider = _festival_marks_for.bind(_cal_main_id)
-			if _cal_rules.is_empty():
-				calendar_panel.open(sim_date.duplicate())
-			else:
-				calendar_panel.open_rules(_cal_rules, sim_date.duplicate())
+			_open_calendar_panel(0, {
+				"year": int(sim_date.get("year", 2026)),
+				"month": int(sim_date.get("month", 1)),
+				"day": int(sim_date.get("day", 1)),
+				"mi": int(sim_date.get("month", 1)),
+				"d": int(sim_date.get("day", 1)),
+				"id": str(sim_date.get("id", "")),
+				"insert": bool(sim_date.get("insert", false)),
+			})
 		ID_EDITOR:
 			_open_settings_editor()
 		ID_PREFS:

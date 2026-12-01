@@ -468,3 +468,11 @@ ui:
   +核: +core
   @世界锚定: @world-anchor
   @世界中核: @world-core
+  主⇄副: Main⇄Alt
+  切换主副历法视图——正在看的日期跨历法换算后保持: Swap main/alt calendar view — the viewed date is converted across calendars
+  副下标: Alt sub
+  副历法下标——每天下方标注另一历法的日期（月首日显示月份名）: Alt-calendar subscript — each day annotated with the other calendar's date (month name on day 1)
+  副历法下标格式——日历面板每天下方标注另一历法的日期（月首日显示月份名，如中国阴历「正月」）: Alt-calendar subscript format — the calendar panel annotates each day with the other calendar's date (month name on day 1, like 正月 in Chinese lunar calendars)
+  汉字数字: Chinese numerals
+  罗马数字: Roman numerals
+  阿拉伯数字: Arabic numerals

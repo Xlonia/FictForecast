@@ -390,6 +390,19 @@ min_value = -1440.0
 layout_mode = 2
 theme_override_constants/separation = 8
 
+
+[node name="AltSubRow" type="HBoxContainer" parent="Root/Column/Tabs/CityTab/Scroll/Form"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="AltSubKey" type="Label" parent="Root/Column/Tabs/CityTab/Scroll/Form/AltSubRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "副历法下标格式——日历面板每天下方标注另一历法的日期（月首日显示月份名，如中国阴历「正月」）"
+
+[node name="AltSubPick" type="OptionButton" parent="Root/Column/Tabs/CityTab/Scroll/Form/AltSubRow"]
+layout_mode = 2
 [node name="TimesKey" type="Label" parent="Root/Column/Tabs/CityTab/Scroll/Form/SystemRow"]
 custom_minimum_size = Vector2(190, 0)
 layout_mode = 2

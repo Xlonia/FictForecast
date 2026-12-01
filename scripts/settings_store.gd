@@ -125,6 +125,7 @@ const PREFS_DEFAULTS := {
 	"panel_opacity": 0.9,     # 界面背景不透明度 0..1（1 = 完全不透明）
 	"date_format": DEFAULT_DATE_FORMAT,  # 日期格式模板（批C 前置批复：偏好设置可改）
 	"festival_in_clock": true,  # 节日标注在日期后（批D 批复：由用户决定）
+	"cal_panel_ann": true,  # 日历面板副历法下标开关（批K 批复 1b：面板级，持久化）
 }
 
 const ANCHOR_LATLONG := "latlong"  # 经纬度为准：图上位置随地图配置移动
@@ -139,6 +140,8 @@ const CITY_DEFAULTS := {
 	"timez": 0,      # 时区偏差（分钟）
 	"calendar": "",  # 引用世界历法（calendars）的 id；非法/空 → 公历
 	"calendar_alt": "",  # 副历法（批B，可空）：引用另一条历法的 id，仅作显示（DeepSeek 双历方案）
+	"alt_sub": "hanzi",  # 副历法下标格式（批K 批复 1b）：""=无 / hanzi=汉字数字 / roman=罗马数字 / arabic=阿拉伯数字
+	                     # 日历面板每天下方标注另一历法的日期；月首日显示月份名（如中国阴历的「正月」）
 	"festivals": [], # 节日列表 id 数组（批C：多选分配，地方/通用列表并存——香港双节日模式）
 	"wallpaper": {}, # { 系列id: [路径, …] }
 	"effects": {},   # { 系列id: [标识, …] }
