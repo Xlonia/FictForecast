@@ -1861,7 +1861,8 @@ func _load_cal_gen_params(target_id: String) -> void:
 			spec = ins.get("days", null)
 	if spec == null:
 		return
-	if typeof(spec) == TYPE_INT:
+	if typeof(spec) == TYPE_INT or typeof(spec) == TYPE_FLOAT:
+		# JSON 落盘往返会把整数月长变浮点（30.0）——固定天数回读必须两种类型都认
 		cal_gen_mode = 0
 		cal_gen_fixed_spin.set_value_no_signal(float(spec))
 	elif typeof(spec) == TYPE_DICTIONARY and (spec as Dictionary).has("seq"):
@@ -1874,13 +1875,28 @@ func _load_cal_gen_params(target_id: String) -> void:
 		cal_gen_seq_edit.text = ",".join(vals)
 	elif typeof(spec) == TYPE_DICTIONARY and (spec as Dictionary).has("expr"):
 		var s2 := str((spec as Dictionary)["expr"])
+		# 回读：新算术式（批J）→ 旧三元式（仅识别存量数据；生成已不再产出）
+		var re_x2 := RegEx.create_from_string("^([0-9]+) \\+ (-?[0-9]+) \\* int\\(\\(posmod\\(y, 4\\) == 0 and posmod\\(y, 100\\) != 0\\) or posmod\\(y, 400\\) == 0\\)$")
+		var m_x2 := re_x2.search(s2)
+		var re_c2 := RegEx.create_from_string("^([0-9]+) \\+ (-?[0-9]+) \\* int\\(posmod\\(y - ([0-9]+), ([0-9]+)\\) == 0\\)$")
+		var m_c2 := re_c2.search(s2)
 		var re_g := RegEx.create_from_string("^([0-9]+) if \\(posmod\\(y, 4\\) == 0 and posmod\\(y, 100\\) != 0\\) or posmod\\(y, 400\\) == 0 else ([0-9]+)$")
 		var m_g := re_g.search(s2)
 		var re_x := RegEx.create_from_string("^([0-9]+) \\+ int\\(\\(posmod\\(y, 4\\) == 0 and posmod\\(y, 100\\) != 0\\) or posmod\\(y, 400\\) == 0\\)$")
 		var m_x := re_x.search(s2)
 		var re_c := RegEx.create_from_string("^([0-9]+) if posmod\\(y - ([0-9]+), ([0-9]+)\\) == 0 else ([0-9]+)$")
 		var m_c := re_c.search(s2)
-		if m_g != null:
+		if m_x2 != null:
+			cal_gen_mode = 2
+			cal_gen_leap_x_spin.set_value_no_signal(float(int(m_x2.get_string(1))))
+			cal_gen_leap_y_spin.set_value_no_signal(float(int(m_x2.get_string(1)) + int(m_x2.get_string(2))))
+		elif m_c2 != null:
+			cal_gen_mode = 3
+			cal_gen_cyc_y_spin.set_value_no_signal(float(int(m_c2.get_string(1)) + int(m_c2.get_string(2))))
+			cal_gen_cyc_from_spin.set_value_no_signal(float(int(m_c2.get_string(3))))
+			cal_gen_cyc_n_spin.set_value_no_signal(float(int(m_c2.get_string(4))))
+			cal_gen_cyc_x_spin.set_value_no_signal(float(int(m_c2.get_string(1))))
+		elif m_g != null:
 			cal_gen_mode = 2
 			cal_gen_leap_x_spin.set_value_no_signal(float(int(m_g.get_string(1))))
 			cal_gen_leap_y_spin.set_value_no_signal(float(int(m_g.get_string(2))))
@@ -1926,16 +1942,14 @@ func _on_cal_gen_apply() -> void:
 		2:
 			var x := int(cal_gen_leap_x_spin.value)
 			var y := int(cal_gen_leap_y_spin.value)
-			if y == x + 1:
-				spec = {"expr": "%d + int((posmod(y, 4) == 0 and posmod(y, 100) != 0) or posmod(y, 400) == 0)" % x}
-			else:
-				spec = {"expr": "%d if (posmod(y, 4) == 0 and posmod(y, 100) != 0) or posmod(y, 400) == 0 else %d" % [y, x]}
+			# ⚠ 4.7.2 Expression 三元式恒取首支（批J 探针实锤）——置闰一律算术式
+			spec = {"expr": "%d + %d * int((posmod(y, 4) == 0 and posmod(y, 100) != 0) or posmod(y, 400) == 0)" % [x, y - x]}
 		3:
 			var cy := int(cal_gen_cyc_y_spin.value)
 			var cf := int(cal_gen_cyc_from_spin.value)
 			var cn := int(cal_gen_cyc_n_spin.value)
 			var cx := int(cal_gen_cyc_x_spin.value)
-			spec = {"expr": "%d if posmod(y - %d, %d) == 0 else %d" % [cy, cf, cn, cx]}
+			spec = {"expr": "%d + %d * int(posmod(y - %d, %d) == 0)" % [cx, cy - cx, cf, cn]}
 		4:
 			var ex := cal_gen_expr_edit.text.strip_edges()
 			if ex.is_empty():

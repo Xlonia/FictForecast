@@ -1197,8 +1197,31 @@ func _run_batch_j_section() -> void:
 	var da3 := SettingsStore.default_anchor_rules(w182)
 	_check(CalendarRules.days_in_year(da3, 2026) == 182, "余数并入尾月（182 = 6 整月 + 七月 1 天）")
 	var da1 := SettingsStore.default_anchor_rules(w_earth)
-	# _mean_year_len 是 19 年窗估算（2026..2044 含 5 个闰年）→ 365 + 5/19 ≈ 365.263
-	_check(absf(CalendarRules._mean_year_len(da1) - 365.263) < 0.01, "默认锚定历（地球）保留公历置闰（19 年窗均值 365.26）")
+	# 批J 反馈修正后 = 各月理论平均加算：400 年窗对公历恰好精确（97 闰/400）→ 365.2425
+	_check(absf(CalendarRules._mean_year_len(da1) - 365.2425) < 0.001,
+			"默认锚定历（地球）公历置闰均值 365.2425（理论均值，非窗口估算）")
+	# 用户反例口径：25 年闰 5 天、锚年恰在闰后——19 年窗会漏掉整个循环，理论均值必须含它
+	# （算术式写法：4.7.2 Expression 三元式恒取首支，批J 探针实锤——生成器已改算术式）
+	var cyc := CalendarRules.normalize({"anchor": {"y": 10226, "m": 1, "d": 1,
+			"g": {"y": 10226, "m": 1, "d": 1}},
+			"months": [{"id": "a", "days": {"expr": "20 + 5 * int(posmod(y - 10225, 25) == 0)"}}]})
+	_check(absf(CalendarRules._mean_year_len(cyc) - 20.2) < 0.001,
+			"25 年闰 5 天的理论均值 = 20 + 5/25 = 20.2（闰在窗外也计入）")
+	var seqm := CalendarRules.normalize({"anchor": {"y": 10226, "m": 1, "d": 1,
+			"g": {"y": 10226, "m": 1, "d": 1}},
+			"months": [{"id": "a", "days": {"seq": [30.0, 29.0], "from": 10226}}]})
+	_check(absf(CalendarRules._mean_year_len(seqm) - 29.5) < 0.0001, "数列月理论均值 = 数列均值（精确 29.5）")
+	# 生成器算术式的逐年求值回归（三元式在 4.7.2 恒取首支，禁用）
+	var leap_g := CalendarRules.normalize({"anchor": {"y": 10226, "m": 1, "d": 1,
+			"g": {"y": 10226, "m": 1, "d": 1}},
+			"months": [{"id": "a", "days": {"expr": "30 + 1 * int((posmod(y, 4) == 0 and posmod(y, 100) != 0) or posmod(y, 400) == 0)"}}]})
+	_check(CalendarRules.days_in_year(leap_g, 10240) == 31 and CalendarRules.days_in_year(leap_g, 10241) == 30,
+			"公转式置闰算术式逐年求值正确（闰 31/平 30）")
+	var leap_c := CalendarRules.normalize({"anchor": {"y": 10226, "m": 1, "d": 1,
+			"g": {"y": 10226, "m": 1, "d": 1}},
+			"months": [{"id": "a", "days": {"expr": "20 + 5 * int(posmod(y - 10225, 25) == 0)"}}]})
+	_check(CalendarRules.days_in_year(leap_c, 10250) == 25 and CalendarRules.days_in_year(leap_c, 10251) == 20,
+			"周期置闰算术式逐年求值正确（闰 25/平 20）")
 	# 28.3 默认气候中核历（批复③：均分 12 月；年首绑锚历）
 	var dc := SettingsStore.default_core_rules(w_earth, da1)
 	_check(not dc.is_empty(), "默认中核历（地球）= 12 月均分")

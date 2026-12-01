@@ -19,8 +19,11 @@ class_name CalendarRules
 ##                                       gy=本历法年对应的公历年（g.y + a，写闰法不再
 ##                                       硬编码锚年）；插入月另有 i=声明序、m=年内位置
 ##                                       （1 起）；只允许内置函数，不绑定宿主对象（安全边界）
-## 表达式实测口径（4.7.2 探针）：支持 and/or/not、==、%、posmod()、int()、
-## 「值 if 条件 else 值」；不支持 C 式三目 ?:、布尔直接算术、多语句、分号。
+## 表达式实测口径（4.7.2 探针，批J 再修正）：支持 and/or/not、==、%、posmod()、int()、
+## 不支持 C 式三目 ?:、布尔直接算术、多语句、分号。
+## ⚠ 「值 if 条件 else 值」能解析但**求值恒取首支**（条件假也取真值分支——4.7.2 Expression
+## 引擎缺陷，批J 探针实锤：`25 if 1 == 0 else 20` → 25）。置闰一律写算术式
+## `base + 差 * int(条件)`（m4.7 起阳历炎月即此写法；批I 生成器两模式曾生成三元式，已改）。
 ## days=0（含表达式求 0 / 求值失败）→ 该月该年缺席；求值失败计 0 并报错一次，
 ## 不随机兜底（确定性优先）。
 
@@ -216,25 +219,22 @@ static func year_start_day(rules: Dictionary, year: int) -> int:
 	return _year_base(rules, year)
 
 
-## 各基准月的 19 年窗平均天数（中核历方差口径用；插入月不计入基准月）。
+## 各基准月的理论平均天数（批J 反馈修正：精确均值而非窗口采样；中核历方差口径用；
+## 插入月不计入基准月）。结果缓存在 "_mlens"。
 static func month_mean_lengths(rules: Dictionary) -> Array:
-	var out: Array = []
 	if rules.is_empty() or not rules.has("months"):
-		return out
+		return []
+	if rules.has("_mlens"):
+		return rules["_mlens"]
 	var ay := int(rules.anchor.y)
-	var acc: Array = []
+	var gy0 := int(rules.g.y)
+	var mi := 0
+	var out: Array = []
 	for m in rules.months:
-		acc.append(0)
-	for k in range(ay, ay + 19):
-		var idx := 0
-		for e in layout(rules, k):
-			if e.insert:
-				continue
-			if idx < acc.size():
-				acc[idx] += int(e.days)
-			idx += 1
-	for v in acc:
-		out.append(float(v) / 19.0)
+		mi += 1
+		out.append(_spec_mean_days(m.days, ay, gy0, mi))
+	if rules.has("_mlens"):
+		rules["_mlens"] = out
 	return out
 
 
@@ -264,20 +264,69 @@ static func climate_column(rules: Dictionary, id: String) -> int:
 	return 0
 
 
-## 周期均值年长（估算起点；19 年窗内平均，全零年历钳 1）。
+## 周期均值年长（批J 反馈修正：**各月理论平均加算**，不做窗口估算——19 年窗会因闰事件
+## 恰在窗外而系统性偏斜，如 25 年闰 5 天、锚年恰在闰后的窗口就完全漏掉这次闰）。
+## 固定数=值；数列=数列均值（精确）；表达式/插入月=锚年起 400 年窗求均值
+## （400 整除常见置闰循环 4/25/100/400；更长循环的误差 ≤ 1/400 天/年，远小于 0.1 门槛）。
+## 全零年历兜底退回实际走查。结果缓存在 "_mean"。
 static func _mean_year_len(rules: Dictionary) -> float:
 	if rules.has("_mean") and float(rules["_mean"]) > 0.0:
 		return float(rules["_mean"])
 	var ay := int(rules.anchor.y)
-	var acc := 0
-	for k in range(ay, ay + 19):
-		acc += days_in_year(rules, k)
-	var mean := acc / 19.0
-	if mean <= 0.0:
-		mean = float(maxi(1, days_in_year(rules, ay)))
+	var gy0 := int(rules.g.y)
+	var total := 0.0
+	var mi := 0
+	for m in rules.months:
+		mi += 1
+		total += _spec_mean_days(m.days, ay, gy0, mi)
+	var decl := 0
+	for ins in rules.inserts:
+		decl += 1
+		total += _insert_mean_days(ins, ay, gy0, decl, (rules.months as Array).size() + decl)
+	if total <= 0.0:
+		var acc := 0
+		for k in range(ay, ay + 19):
+			acc += days_in_year(rules, k)
+		total = acc / 19.0
+		if total <= 0.0:
+			total = float(maxi(1, days_in_year(rules, ay)))
 	if rules.has("_mean"):
-		rules["_mean"] = mean
-	return mean
+		rules["_mean"] = total
+	return total
+
+
+## 单条天数写法的理论平均（y 变量按锚年推进；gy = 本历法年对应的公历年）。
+static func _spec_mean_days(spec: Variant, ay: int, gy0: int, mi: int) -> float:
+	if spec is int:
+		return float(maxi(0, spec))
+	if spec is float:
+		return float(maxi(0.0, spec))
+	if spec is Dictionary:
+		var d: Dictionary = spec
+		if d.has("seq"):
+			var seq: Array = d["seq"]
+			if seq.is_empty():
+				return 0.0
+			var acc := 0.0
+			for x in seq:
+				acc += float(x)
+			return acc / seq.size()
+		if d.has("expr"):
+			var acc2 := 0
+			for k in 400:
+				acc2 += _eval_days(d, ay + k, k, 0, mi, gy0 + k)
+			return float(acc2) / 400.0
+	return 0.0
+
+
+## 插入月的理论平均（when 激活才计天数；i/m 变量按声明序近似，表达式罕用此二者）。
+static func _insert_mean_days(ins: Dictionary, ay: int, gy0: int, decl: int, pos: int) -> float:
+	var acc := 0
+	for k in 400:
+		var y := ay + k
+		if _when_active(ins._we, y, k, decl, pos, gy0 + k):
+			acc += _eval_days(ins.days, y, k, decl, pos, gy0 + k)
+	return float(acc) / 400.0
 
 
 ## 历法日期 → 天数（锚日 = 0；非法/缺席返回 -1）。month_index 为基准月声明序（1 起）。

@@ -968,7 +968,7 @@ static func anchor_gate(world: Dictionary, rules: Dictionary) -> String:
 	return ""
 
 
-## 中核历月长方差（人口方差，各基准月 19 年窗均值）。
+## 中核历月长方差（批复口径：**平均每个月的日期方差**——各月理论均值的人口方差，除以月数）。
 static func core_month_variance(rules: Dictionary) -> float:
 	var lens := CalendarRules.month_mean_lengths(rules)
 	if lens.is_empty():
