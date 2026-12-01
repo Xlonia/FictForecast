@@ -104,7 +104,7 @@ const HELP_PARAS: Array = [
 	"· 随机种子分三层（年/月/日），来自城市所属的世界；同一天永远生成同一份天气。",
 	"· 雨日数量按当月「平均降水天数」锁定；非雨日按日照时长分晴/阴；月降水量与月均温向气候表对账（强度见世界设置）。",
 	"· 高低温在月均值上叠加确定性波动，并被当月气象记录钳制。",
-	"· 世界可定义自定义历法（base_dates[].rules：固定天数/数列/表达式 + 插入月），城市可另挂副历法 calendar_alt。",
+	"· 世界可定义历法（calendars[].rules：固定天数/数列/表达式 + 插入月），锚定历/气候中核历按角色勾选，城市可另挂副历法 calendar_alt。",
 	"· 顶栏“菜单”里可切换城市、调整时间流速、跳到下一日、恢复现在、打开设置编辑器与偏好设置。",
 	"",
 	"【尚未实装】",
@@ -134,15 +134,17 @@ var current_sky: int = SkyKind.SUNNY
 var _last_date_key := ""
 
 # 历法上下文（批B）：rules 非空 = 自定义历法轨道（CalendarRules）；副历法仅作显示。
-# rules 条目不贡献时钟偏移（日期映射走锚日 anchor.g），offset_days 只对公历条目生效。
+# 公历条目（无 rules）不贡献帧换算（offset_days 只对公历条目的时钟偏移生效）。
 var _cal_rules := {}
 var _cal_rules_alt := {}
 var _cal_alt_id := ""
 var _cal_alt_days := 0
 var _cal_days_main := 0  # 主历（公历条目）的锚定天数——副历法公历条目显示时扣回
-var _day_offset := 0     # 世界「天数相差」（伪公历气候基准条目的绝对锚，批F 批复）
-var _shift := 0.0        # _day_offset * 86400——显示历法换算的帧叠加
-var _pseudo_date := {"y": 2026, "m": 1, "d": 1}  # 世界伪公历日期（气候数据的月份划分基准）
+var _anchor_rules := {}  # 世界锚定历 rules（批J：换算帧基准；恒非空——无勾选时为裁剪公历默认）
+var _cal_main_gad := 0   # 主历 g（锚历框架日期）的锚历天数常数
+var _cal_alt_gad := 0    # 副历法同上
+var _pseudo_date := {"y": 2026, "m": 1, "d": 1}   # 世界锚定历日期（气候划分/种子的帧日期，批J）
+var _part_date := {"y": 2026, "m": 1, "d": 1, "mi": 1, "id": "", "insert": false}  # 分区历法日期（逐日路由）
 var _cal_main_id := ""   # 主历 id（日历面板节日下标绑定用）
 
 var prefs: Dictionary = {}            # 软件偏好（SettingsStore.PREFS_DEFAULTS 骨架）
@@ -252,8 +254,8 @@ func _time_context() -> Dictionary:
 	var alt_rules := {}
 	var alt_id := ""
 	var alt_days := 0
-	var pseudo_rules := {}
-	var day_offset := 0
+	var anchor_rules := {}
+	var anchor_id := ""
 	if climate != null:
 		var cd := SettingsStore.load_city(climate.city_name)
 		var wid := str(cd.get("world", ""))
@@ -267,10 +269,10 @@ func _time_context() -> Dictionary:
 				if str(bt.get("id", "")) == want_t:
 					tz_min += int(bt.get("offset_minutes", 0))
 					times_id = want_t
-			var cb := SettingsStore.get_climate_base(w)
-			pseudo_rules = cb["rules"]
-			day_offset = int(cb["offset_days"])
-			for bd in w.get("base_dates", []):
+			var ac := SettingsStore.get_anchor_cal(w)
+			anchor_rules = ac["rules"]
+			anchor_id = str(ac["id"])
+			for bd in SettingsStore.calendar_entries(w):
 				var bid := str(bd.get("id", ""))
 				if bid == want_c:
 					rules = SettingsStore.resolve_calendar_rules(w, want_c)
@@ -285,31 +287,47 @@ func _time_context() -> Dictionary:
 	return {
 		"tz_min": tz_min, "cal_days": cal_days, "times_id": times_id, "cal_id": cal_id,
 		"rules": rules, "alt_rules": alt_rules, "alt_id": alt_id, "alt_days": alt_days,
-		"pseudo_rules": pseudo_rules, "day_offset": day_offset,
+		"anchor_rules": anchor_rules, "anchor_id": anchor_id,
 	}
 
 
 func _adopt_time_ctx(ctx: Dictionary) -> void:
 	_cal_main_id = str(ctx["cal_id"])
-	_day_offset = int(ctx["day_offset"])
-	_shift = float(_day_offset) * 86400.0
+	_anchor_rules = ctx["anchor_rules"]
 	_cal_rules = ctx["rules"]
 	_cal_rules_alt = ctx["alt_rules"]
 	_cal_alt_id = str(ctx["alt_id"])
 	_cal_alt_days = int(ctx["alt_days"])
 	_cal_days_main = int(ctx["cal_days"])
+	# 主/副历法恰为世界锚定历本体时，其日数空间 = 帧空间（常数 0）
+	var aid := str(ctx.get("anchor_id", ""))
+	_cal_main_gad = SettingsStore.display_g_ad(_anchor_rules, _cal_rules,
+			not _cal_rules.is_empty() and aid != "" and aid == str(ctx["cal_id"]))
+	_cal_alt_gad = SettingsStore.display_g_ad(_anchor_rules, _cal_rules_alt,
+			not _cal_rules_alt.is_empty() and aid != "" and aid == str(ctx["alt_id"]))
 	_update_pseudo_date()
 
 
-## 世界伪公历日期（批F 批复）：现实绝对日 + 天数相差，按气候基准历法（空 = 现实公历）换算。
-## 气候数据的月份划分与种子都挂在这条轨道上；显示历法（势力/城市）不参与计算。
-## 世界伪公历日期（批F 批复）：现实绝对日 + 天数相差，按气候基准历法（空 = 现实公历）换算。
-## 气候数据的月份划分与种子都挂在这条轨道上；显示历法（势力/城市）不参与计算。
+## 世界锚定历日期（批J）：现实时刻 → 锚历帧天数 → 锚历日期。气候数据的月份划分与
+## 种子都挂在这条帧轨道上；显示历法（势力/城市）经各自的 g 常数换算，不参与计算。
 func _update_pseudo_date() -> void:
-	# civil_from_days 以 unix 天数为入参（内部自带公元1年起算的 719468 基底）——勿重复叠加
-	var abs_days := int(floor(float(int(sim_unix)) / 86400.0)) + _day_offset
-	var c := AbsoluteCycles.civil_from_days(abs_days)
-	_pseudo_date = {"y": int(c.y), "m": int(c.m), "d": int(c.d)}
+	if _anchor_rules.is_empty():
+		var c0 := AbsoluteCycles.civil_from_days(int(floor(float(int(sim_unix)) / 86400.0)))
+		_pseudo_date = {"y": int(c0.y), "m": int(c0.m), "d": int(c0.d)}
+		return
+	var ad := _ad_of(int(sim_unix))
+	var c := CalendarRules.day_to_date(_anchor_rules, ad)
+	if c.is_empty():
+		return
+	_pseudo_date = {"y": int(c.y), "m": int(c.mi), "d": int(c.d),
+			"id": str(c.id), "insert": bool(c.insert)}
+
+
+## 锚历帧天数（现实时刻 → 锚历天数；一切显示历法换算的公共入口）。
+func _ad_of(unix: int) -> int:
+	if _anchor_rules.is_empty():
+		return int(floor(float(unix) / 86400.0))
+	return CalendarRules.day_from_unix(_anchor_rules, unix)
 
 
 ## 以现实时刻为锚，应用世界时间偏移（“恢复现在”也走这里）。
@@ -342,7 +360,7 @@ func _sync_date_from_clock() -> void:
 	var key := ""
 	if not _cal_rules.is_empty():
 		# 自定义历法轨道：日期换日键用历法天数（锚 g 挂在世界伪公历帧——叠加天数相差）
-		var dn := CalendarRules.day_from_unix(_cal_rules, int(sim_unix) + int(_shift))
+		var dn := _ad_of(int(sim_unix)) - _cal_main_gad
 		key = "c%d" % dn
 		if key != _last_date_key:
 			_last_date_key = key
@@ -416,7 +434,8 @@ func _today_festival_names() -> Array:
 	var ulang := str(prefs.get("ui_lang", "zh"))
 	out.append_array(SettingsStore.festival_names_for_track(cd, _cal_main_id, sim_date, ulang))
 	if not _cal_rules_alt.is_empty():
-		var adn := CalendarRules.day_from_unix(_cal_rules_alt, int(sim_unix))
+		# 副历法节日轨道同样经锚历帧换算（顺带修复：旧代码漏加 _shift，节日日期曾偏离显示）
+		var adn := _ad_of(int(sim_unix)) - _cal_alt_gad
 		var add := CalendarRules.day_to_date(_cal_rules_alt, adn)
 		out.append_array(SettingsStore.festival_names_for_track(cd, _cal_alt_id,
 				{"id": str(add.id), "d": int(add.d)}, ulang))
@@ -461,7 +480,7 @@ func _alt_date_text() -> String:
 	if fmt.strip_edges().is_empty():
 		fmt = SettingsStore.DEFAULT_DATE_FORMAT
 	if not _cal_rules_alt.is_empty():
-		var dn := CalendarRules.day_from_unix(_cal_rules_alt, int(sim_unix) + int(_shift))
+		var dn := _ad_of(int(sim_unix)) - _cal_alt_gad
 		var dd := CalendarRules.day_to_date(_cal_rules_alt, dn)
 		var name := _month_name(_cal_rules_alt, {
 			"id": str(dd.id), "mi": int(dd.mi), "insert": bool(dd.insert),
@@ -544,14 +563,11 @@ func _build_engine() -> WeatherEngine:
 	var city_data := SettingsStore.load_city(climate.city_name)
 	var wid := str(city_data.get("world", ""))
 	var world_data := {}
-	var pseudo_rules := {}
-	var day_offset := 0
+	var frame := {}
 	if wid != "" and SettingsStore.list_world_ids().has(wid):
 		world_data = SettingsStore.load_world(wid)
-		var cb := SettingsStore.get_climate_base(world_data)
-		pseudo_rules = cb["rules"]
-		day_offset = int(cb["offset_days"])
-	return WeatherEngine.new(climate, wid, world_data, city_data, pseudo_rules, day_offset)
+		frame = SettingsStore.engine_frame(world_data, climate.months_count())
+	return WeatherEngine.new(climate, wid, world_data, city_data, frame)
 
 
 # —— 界面刷新 ——
@@ -570,12 +586,17 @@ func _refresh_day() -> void:
 		flavor_label.text = ""
 		_update_status()
 		return
-	# 引擎吃世界伪公历日期（气候数据月份划分基准，批F 批复）；非伪公历轨道按显示月直呼
+	# 引擎吃分区历法日期（城市匹配的气候中核历，批J）；分区缺失时公历兜底
 	var rep: Dictionary
-	if not _cal_rules.is_empty():
-		rep = engine.day_report(_pseudo_date.y, _pseudo_date.m, _pseudo_date.d,
-				str(sim_date.get("id", "")))
+	var pd := engine.partition_date(int(sim_unix))
+	if not pd.is_empty():
+		_part_date = {"y": int(pd.y), "m": int(pd.mi), "d": int(pd.d),
+				"mi": int(pd.mi), "id": str(pd.id), "insert": bool(pd.insert)}
+		rep = engine.day_report(int(pd.y), int(pd.mi), int(pd.d), str(pd.id))
 	else:
+		_part_date = {"y": int(sim_date.year), "m": int(sim_date.month),
+				"d": int(sim_date.day), "mi": int(sim_date.month),
+				"id": str(sim_date.month), "insert": false}
 		rep = engine.day_report(sim_date.year, sim_date.month, sim_date.day)
 	current_sky = rep["sky"]
 	weather_icon.sky = current_sky
@@ -600,8 +621,10 @@ func _refresh_day() -> void:
 
 
 func _refresh_month_panel() -> void:
-	# 气候列：气候数据按世界伪公历月份划分（批F 批复）——面板显示伪公历月的气候背景
-	var col := int(_pseudo_date.m)
+	# 气候列：气候数据按分区历法（城市匹配的气候中核历）月份划分（批J 批复）
+	var col := int(_part_date.get("mi", 1))
+	if engine != null:
+		col = engine.part_col(str(_part_date.get("id", "")), col)
 	month_title.text = UiText.f("%d 月气候背景", [col])
 	for row in MONTH_ROWS:
 		var label: Label = month_value_labels.get(row[0], null)
@@ -637,6 +660,18 @@ func _update_status() -> void:
 	var cal_shown := str(ctx["cal_id"])
 	if str(ctx["alt_id"]) != "":
 		cal_shown += "／" + str(ctx["alt_id"])  # 副历法（批B 双历）
+	# 城市气候中核历匹配（批J：按 CSV 月数自动分配；世界中核历算种子）
+	var core_info := ""
+	var cw := str(cd.world)
+	if cw != "" and SettingsStore.list_world_ids().has(cw):
+		var m := SettingsStore.match_city_core(SettingsStore.load_world(cw), climate.months_count())
+		if bool(m["ok"]):
+			var mid := str(m["id"])
+			core_info = "　" + UiText.f("· 气候中核历：%s%s",
+					[mid if not mid.is_empty() else UiText.t("12 月均分（默认）"),
+					UiText.t("（世界核心）") if bool(m["is_world"]) else ""])
+		else:
+			core_info = "　" + UiText.f("· ⚠ %s", [str(m["msg"])])
 	# 今日节日（批C：主/副历轨道各比对一次；节日只对城市实际挂有的历法生效）
 	var fest_names: Array = _today_festival_names()
 	var fest := ""
@@ -646,7 +681,7 @@ func _update_status() -> void:
 		_city_label(climate.city_name), float(cd.long), float(cd.lati), float(cd.alti),
 		world_shown, cal_shown, UiText.t(str(ctx["times_id"])), int(cd.timez),
 		climate.source_path.get_file(), extra, skipped,
-	]) + fest + data_warn
+	]) + fest + data_warn + core_info
 
 
 func _sky_bg_color() -> Color:
@@ -893,7 +928,7 @@ func _open_preferences() -> void:
 ## 历法轨道按天数差换算（插入月/闰日经 entry_id 寻址）。
 func _on_calendar_day_picked(year: int, month: int, day: int, entry_id: String) -> void:
 	if not _cal_rules.is_empty():
-		var cur_dn := CalendarRules.day_from_unix(_cal_rules, int(sim_unix) + int(_shift))
+		var cur_dn := _ad_of(int(sim_unix)) - _cal_main_gad
 		var tgt_dn := CalendarRules.date_to_day_id(_cal_rules, year, entry_id, day)
 		if tgt_dn >= 0:
 			sim_unix += float(tgt_dn - cur_dn) * 86400.0

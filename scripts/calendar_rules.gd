@@ -1,7 +1,7 @@
 class_name CalendarRules
 ## 自定义历法引擎（0.0.2 批A）。
 ##
-## Worlds/<世界ID>.json 的 base_dates[] 条目可携带可选 rules，定义与公历无关的
+## Worlds/<世界ID>.json 的 calendars[] 条目可携带可选 rules，定义与公历无关的
 ## 月份划分；缺省仍是「公历 + 锚定偏移」，完全向后兼容。结构：
 ##   rules = {
 ##     "anchor": {"y": 10226, "m": 1, "d": 1, "g": {"y": 2026, "m": 2, "d": 12}},
@@ -207,6 +207,35 @@ static func days_in_year(rules: Dictionary, year: int) -> int:
 	if rules.has("_ylen"):
 		rules["_ylen"][year] = acc
 	return acc
+
+
+## y-01-01 的历法天数（相对锚日；跨历法换算/中核历种子换算用，公开包装 _year_base）。
+static func year_start_day(rules: Dictionary, year: int) -> int:
+	if rules.is_empty():
+		return 0
+	return _year_base(rules, year)
+
+
+## 各基准月的 19 年窗平均天数（中核历方差口径用；插入月不计入基准月）。
+static func month_mean_lengths(rules: Dictionary) -> Array:
+	var out: Array = []
+	if rules.is_empty() or not rules.has("months"):
+		return out
+	var ay := int(rules.anchor.y)
+	var acc: Array = []
+	for m in rules.months:
+		acc.append(0)
+	for k in range(ay, ay + 19):
+		var idx := 0
+		for e in layout(rules, k):
+			if e.insert:
+				continue
+			if idx < acc.size():
+				acc[idx] += int(e.days)
+			idx += 1
+	for v in acc:
+		out.append(float(v) / 19.0)
+	return out
 
 
 ## 气候列（批复 1）：基准月 = 声明序；插入月 = 沿 after 链追溯到的基准月序（闰月继承

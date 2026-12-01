@@ -70,8 +70,10 @@ var _form_syncing := false          # 表单回填期间屏蔽控件回写
 @onready var seed_edit: LineEdit = $Root/Column/Tabs/WorldTab/Form/SeedRow/SeedEdit
 @onready var time_rows: VBoxContainer = $Root/Column/Tabs/WorldTab/Form/TimeSection/Rows
 @onready var time_add_btn: Button = $Root/Column/Tabs/WorldTab/Form/TimeSection/AddBtn
-@onready var date_rows: VBoxContainer = $Root/Column/Tabs/WorldTab/Form/DateSection/Rows
-@onready var date_add_btn: Button = $Root/Column/Tabs/WorldTab/Form/DateSection/AddBtn
+@onready var core_pick: OptionButton = $Root/Column/Tabs/WorldTab/Form/CoreRow/CorePick
+@onready var orbital_spin: SpinBox = $Root/Column/Tabs/WorldTab/Form/OrbitRow/OrbitalSpin
+@onready var rotation_spin: SpinBox = $Root/Column/Tabs/WorldTab/Form/OrbitRow/RotationSpin
+@onready var solar_label: Label = $Root/Column/Tabs/WorldTab/Form/OrbitRow/SolarLabel
 
 # —— 城市页 ——
 @onready var city_pick: OptionButton = $Root/Column/Tabs/CityTab/Top/CityPick
@@ -144,6 +146,7 @@ var _form_syncing := false          # 表单回填期间屏蔽控件回写
 @onready var fest_rename_btn: Button = $Root/Column/Tabs/FestTab/FestTop/FestRenameBtn
 @onready var fac_rename_btn: Button = $Root/Column/Tabs/FacTab/FacTop/FacRenameBtn
 @onready var cal_base_check: CheckBox = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalBaseRow/CalBaseCheck
+@onready var cal_core_check: CheckBox = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalBaseRow/CalCoreCheck
 @onready var res_world_pick: OptionButton = $Root/Column/Tabs/ResTab/ResTop/ResWorldPick
 @onready var res_refresh_btn: Button = $Root/Column/Tabs/ResTab/ResTop/ResRefreshBtn
 @onready var res_rows: VBoxContainer = $Root/Column/Tabs/ResTab/ResScroll/ResRows
@@ -282,7 +285,7 @@ var fest_list_id := ""   # 节日页当前列表 id
 var fac_world_id := ""   # 势力页当前世界（Worlds/<id>.factions.json，批D 前置）
 var fac_data := {}       # 势力文档 {"factions": {势力id: {cities/calendar/calendar_alt/festivals}}}
 var fac_faction_id := "" # 势力页当前势力 id
-var cal_entry_idx := -1  # 历法页当前 base_dates 下标（与世界页共用 current_world 文档）
+var cal_entry_idx := -1  # 历法页当前 calendars 下标（与世界页共用 current_world 文档）
 var _cal_syncing := false
 var cal_gen_mode := 0  # 0 固定 / 1 数列 / 2 闰月·公转式 / 3 闰月·周期 / 4 表达式
 var _fest_syncing := false
@@ -385,10 +388,12 @@ func _ready() -> void:
 func _connect_signals() -> void:
 	# —— 世界页 ——
 	world_pick.item_selected.connect(_on_world_picked)
-	climate_base_pick.item_selected.connect(_on_climate_base_picked)
+	climate_base_pick.item_selected.connect(_on_anchor_picked)
+	core_pick.item_selected.connect(_on_core_picked)
+	orbital_spin.value_changed.connect(_on_orbital_changed)
+	rotation_spin.value_changed.connect(_on_orbital_changed)
 	new_btn.pressed.connect(_on_world_created)
 	time_add_btn.pressed.connect(_on_add_base_time)
-	date_add_btn.pressed.connect(_on_add_base_date)
 	seed_edit.text_changed.connect(_on_seed_changed)
 	# 世界参数 SpinBox → current_world 字段（保存时随世界 JSON 落盘）
 	w_temp_sigma_spin.value_changed.connect(func(v: float) -> void: _on_world_param_changed("month_temp_sigma", v))
@@ -429,7 +434,8 @@ func _connect_signals() -> void:
 		s.value_changed.connect(func(_v: float) -> void: _on_cal_anchor_changed())
 	cal_month_add.pressed.connect(_on_cal_month_add)
 	cal_insert_add.pressed.connect(_on_cal_insert_add)
-	cal_base_check.toggled.connect(_on_cal_base_toggled)
+	cal_base_check.toggled.connect(_on_cal_anchor_toggled)
+	cal_core_check.toggled.connect(_on_cal_core_toggled)
 	cal_gen_mode_pick.item_selected.connect(_on_cal_gen_mode_picked)
 	cal_gen_apply_btn.pressed.connect(_on_cal_gen_apply)
 
@@ -923,7 +929,8 @@ func _select_world(id: String) -> void:
 			break
 	seed_edit.text = str(current_world.get("seed", ""))
 	seed_edit.editable = id != ""
-	_refresh_climate_base_pick()
+	_refresh_role_picks()
+	_sync_orbit_fields()
 	for sp in [w_temp_sigma_spin, w_smooth_spin, w_total_spin, w_spread_spin, w_comp_spin]:
 		sp.editable = id != ""
 	# [m2.1 隐藏·下版本可能启用] axial_tilt_deg / day_hours 的回填行
@@ -933,7 +940,6 @@ func _select_world(id: String) -> void:
 	w_spread_spin.value = float(current_world.get("phenomena_spread_days", 7.0))
 	w_comp_spin.value = float(current_world.get("annual_compensation", 0.0))
 	_rebuild_time_rows()
-	_rebuild_date_rows()
 	_form_syncing = was
 	_sync_map_controls()
 	# 历法页与世界页共用同一份文档：世界切换（含 _ready 首次选择）必须重建历法页——
@@ -980,29 +986,81 @@ func _on_world_created() -> void:
 	_set_status(UiText.f("已创建 Worlds/%s.json（尚未保存本地化改名）", [id]))
 
 
-## 世界页单伪公历设置（批G 批复）：世界只有一个伪公历（气候基准），下拉指向 base_dates 条目；
-## 空 = 现实公历。与「历法」页的 climate_base 勾选写同一字段，随世界文档一并落盘。
-func _refresh_climate_base_pick() -> void:
+## 世界页历法角色配置（批J 批复）：世界锚定历（单选）+ 世界气候中核历（单选）。
+## 候选 = 「历法」页勾选了对应角色的条目；空 = 默认（裁剪公历 / 12 月均分）。
+func _refresh_role_picks() -> void:
+	if current_world.is_empty():
+		return
+	var wa := str(current_world.get("anchor_calendar", ""))
+	var wc := str(current_world.get("world_core", ""))
 	climate_base_pick.clear()
-	climate_base_pick.add_item(UiText.t("（无——现实公历）"), 0)
+	climate_base_pick.add_item(UiText.t("（无——裁剪公历默认）"), 0)
 	climate_base_pick.set_item_metadata(0, "")
-	var cb := str(current_world.get("climate_base", ""))
-	var idx := 0
-	for bd in current_world.get("base_dates", []):
-		idx += 1
-		var bid := str(bd.get("id", ""))
-		climate_base_pick.add_item(bid, 0)
-		climate_base_pick.set_item_metadata(idx, bid)
-		if bid == cb:
-			climate_base_pick.select(idx)
-	if cb.is_empty():
+	core_pick.clear()
+	core_pick.add_item(UiText.t("（无——12 月均分默认）"), 0)
+	core_pick.set_item_metadata(0, "")
+	var ia := 0
+	var ic := 0
+	for e in SettingsStore.calendar_entries(current_world):
+		var eid := str(e.get("id", ""))
+		if bool(e.get("anchor", false)):
+			ia += 1
+			climate_base_pick.add_item(eid, 0)
+			climate_base_pick.set_item_metadata(ia, eid)
+			if eid == wa:
+				climate_base_pick.select(ia)
+		if bool(e.get("core", false)):
+			ic += 1
+			core_pick.add_item(eid, 0)
+			core_pick.set_item_metadata(ic, eid)
+			if eid == wc:
+				core_pick.select(ic)
+	if wa.is_empty():
 		climate_base_pick.select(0)
+	if wc.is_empty():
+		core_pick.select(0)
 
 
-func _on_climate_base_picked(index: int) -> void:
+func _on_anchor_picked(index: int) -> void:
 	if _form_syncing or current_world.is_empty():
 		return
-	current_world["climate_base"] = str(climate_base_pick.get_item_metadata(index))
+	current_world["anchor_calendar"] = str(climate_base_pick.get_item_metadata(index))
+	_rebuild_cal_form()  # 世界锚定历换选 → 历法页锁定状态即时刷新
+
+
+func _on_core_picked(index: int) -> void:
+	if _form_syncing or current_world.is_empty():
+		return
+	current_world["world_core"] = str(core_pick.get_item_metadata(index))
+
+
+func _sync_orbit_fields() -> void:
+	orbital_spin.set_value_no_signal(float(current_world.get("orbital_days", 365.2422)))
+	rotation_spin.set_value_no_signal(float(current_world.get("rotation_days", 0.99727)))
+	_update_solar_label()
+
+
+func _on_orbital_changed(_v: float) -> void:
+	if _form_syncing or current_world.is_empty():
+		return
+	current_world["orbital_days"] = float(orbital_spin.value)
+	current_world["rotation_days"] = float(rotation_spin.value)
+	_update_solar_label()
+
+
+func _update_solar_label() -> void:
+	if current_world.is_empty():
+		solar_label.text = ""
+		return
+	if float(current_world.get("orbital_days", 0)) <= 0.0 \
+			or float(current_world.get("rotation_days", 0.0)) == 0.0:
+		solar_label.text = UiText.t("⚠ 公转/自转参数非法")
+		return
+	if SettingsStore.is_tidal_lock(current_world):
+		solar_label.text = UiText.t("⚠ 潮汐锁定/半锁定（自转/公转 ∈ 0.8~1.25，0.0.3 再议特殊历法）")
+		return
+	solar_label.text = UiText.f("太阳日 %.3f 地球日 · 公转年 %.2f 太阳日",
+			[SettingsStore.solar_day_days(current_world), SettingsStore.orbital_year_solar(current_world)])
 
 
 func _rebuild_time_rows() -> void:
@@ -1016,19 +1074,6 @@ func _rebuild_time_rows() -> void:
 				func() -> void:
 					current_world["base_times"].erase(e)
 					_rebuild_time_rows()))
-
-
-func _rebuild_date_rows() -> void:
-	_clear_children(date_rows)
-	if current_world.is_empty():
-		return
-	var arr: Array = current_world.get("base_dates", [])
-	for entry in arr:
-		var e: Dictionary = entry
-		date_rows.add_child(_make_base_row(e, "offset_days", UiText.t("差天数"), -3650000, 3650000,
-				func() -> void:
-					current_world["base_dates"].erase(e)
-					_rebuild_date_rows()))
 
 
 func _make_base_row(entry: Dictionary, num_key: String, num_label: String,
@@ -1064,13 +1109,6 @@ func _on_add_base_time() -> void:
 		return
 	current_world["base_times"].append({"id": "", "offset_minutes": 0})
 	_rebuild_time_rows()
-
-
-func _on_add_base_date() -> void:
-	if current_world.is_empty():
-		return
-	current_world["base_dates"].append({"id": "", "offset_days": 0})
-	_rebuild_date_rows()
 
 
 # ———————— 城市页 ————————
@@ -1195,9 +1233,9 @@ func _rebuild_system_picks() -> void:
 		w = SettingsStore.load_world(wid)
 	_fill_system_pick(times_pick, w.get("base_times", []), UiText.t("（未指定 → UTC）"),
 			str(current_city.get("times", "")), UiText.t("分钟"))
-	_fill_system_pick(calendar_pick, w.get("base_dates", []), UiText.t("（未指定 → 公历）"),
+	_fill_system_pick(calendar_pick, SettingsStore.calendar_entries(w), UiText.t("（未指定 → 公历）"),
 			str(current_city.get("calendar", "")), UiText.t("天"))
-	_fill_system_pick(alt_pick, w.get("base_dates", []), UiText.t("（不使用）"),
+	_fill_system_pick(alt_pick, SettingsStore.calendar_entries(w), UiText.t("（不使用）"),
 			str(current_city.get("calendar_alt", "")), UiText.t("天"))
 	_rebuild_fest_boxes()
 
@@ -1397,7 +1435,7 @@ func _refresh_cal_picks() -> void:
 
 
 func _cal_entry() -> Dictionary:
-	var arr: Array = current_world.get("base_dates", [])
+	var arr: Array = current_world.get("calendars", [])
 	if cal_entry_idx < 0 or cal_entry_idx >= arr.size():
 		return {}
 	return arr[cal_entry_idx]
@@ -1432,9 +1470,8 @@ func _rebuild_cal_form() -> void:
 	cal_offset_spin.editable = has
 	for s: SpinBox in [cal_ay_spin, cal_am_spin, cal_ad_spin, cal_gy_spin, cal_gm_spin, cal_gd_spin]:
 		s.editable = has
-	cal_month_add.disabled = not has
-	cal_insert_add.disabled = not has
 	cal_del_btn.disabled = not has
+	var locked := false
 	if has:
 		cal_id_edit.text = str(e.get("id", ""))
 		cal_offset_spin.set_value_no_signal(float(int(e.get("offset_days", 0))))
@@ -1444,8 +1481,10 @@ func _rebuild_cal_form() -> void:
 		cal_kind_pick.add_item(UiText.t("公历锚定（差天数）"), 0)
 		cal_kind_pick.add_item(UiText.t("规则历法（月表/插入月）"), 0)
 		cal_kind_pick.select(1 if is_rules else 0)
-		cal_base_check.set_pressed_no_signal(str(current_world.get("climate_base", "")) == str(e.get("id", "")))
+		cal_base_check.set_pressed_no_signal(bool(e.get("anchor", false)))
+		cal_core_check.set_pressed_no_signal(bool(e.get("core", false)))
 		cal_base_check.disabled = false
+		cal_core_check.disabled = false
 		cal_offset_row.visible = not is_rules
 		cal_anchor_row.visible = is_rules
 		cal_months_section.visible = is_rules
@@ -1462,8 +1501,18 @@ func _rebuild_cal_form() -> void:
 			cal_gd_spin.set_value_no_signal(float(int(g.get("d", int(an.get("d", 1))))))
 			_rebuild_cal_month_rows()
 			_rebuild_cal_insert_rows()
+		locked = is_rules and bool(e.get("anchor", false)) \
+				and str(current_world.get("anchor_calendar", "")) == str(e.get("id", ""))
+		cal_month_add.disabled = not has or locked
+		cal_insert_add.disabled = not has or locked
+		cal_gen_apply_btn.disabled = locked
 	else:
 		cal_id_edit.text = ""
+		cal_base_check.set_pressed_no_signal(false)
+		cal_core_check.set_pressed_no_signal(false)
+		cal_month_add.disabled = true
+		cal_insert_add.disabled = true
+	_set_cal_table_locked(locked)
 	_cal_syncing = false
 	_update_cal_validity()
 
@@ -1598,6 +1647,17 @@ func _on_cal_touched() -> void:
 	_update_cal_validity()
 
 
+## 世界锚定历锁定（批J 批复）：月表/插入月不可改（行内输入一并禁用），直至取消勾选/换选。
+func _set_cal_table_locked(locked: bool) -> void:
+	for box: VBoxContainer in [cal_month_rows, cal_insert_rows]:
+		for c in box.get_children():
+			for cc in (c as Control).get_children():
+				if cc is LineEdit:
+					(cc as LineEdit).editable = not locked
+				elif cc is Button:
+					(cc as Button).disabled = locked
+
+
 func _update_cal_validity() -> void:
 	var e := _cal_entry()
 	if e.is_empty() or not e.has("rules"):
@@ -1608,19 +1668,30 @@ func _update_cal_validity() -> void:
 		cal_validity.text = UiText.t("✗ 规则非法——检查锚日、月表 id、from 与表达式（详情见输出面板）")
 		return
 	var mean := CalendarRules._mean_year_len(norm)
-	# 公转偏差（批D 批复：只警告，不做可行性确认）——目标 = 世界伪公历（气候基准）的年均年长
-	var target := 365.2425
-	var cb := SettingsStore.get_climate_base(current_world)
-	if not cb.is_empty() and not (cb["rules"] as Dictionary).is_empty():
-		target = CalendarRules._mean_year_len(cb["rules"])
+	# 公转偏差（批D 批复：只警告，不做可行性确认）——目标 = 公转周期折太阳日（批J：天体参数）
+	var target := SettingsStore.orbital_year_solar(current_world)
 	var dev := mean - target
 	var dev_abs := absf(dev)
+	var line := ""
 	if dev_abs > 1.0:
-		cal_validity.text = UiText.f("警告！目前历法与本世界的公转存在偏差：当前历法每年平均 %.2f 天，目标为 %.2f 天，相差 %.2f 天", [mean, target, dev])
+		line = UiText.f("警告！目前历法与本世界的公转存在偏差：当前历法每年平均 %.2f 天，目标为 %.2f 天，相差 %.2f 天", [mean, target, dev])
 	elif dev_abs > 0.005:
-		cal_validity.text = UiText.f("偏差提示：当前历法每年平均 %.2f 天，目标为 %.2f 天，相差 %.2f 天（缓慢漂移，是否如此由设定决定）", [mean, target, dev])
+		line = UiText.f("偏差提示：当前历法每年平均 %.2f 天，目标为 %.2f 天，相差 %.2f 天（缓慢漂移，是否如此由设定决定）", [mean, target, dev])
 	else:
-		cal_validity.text = UiText.f("✓ 与本世界公转一致（年均 %.2f 天）", [mean])
+		line = UiText.f("✓ 与本世界公转一致（年均 %.2f 天）", [mean])
+	var roles := PackedStringArray()
+	if bool(e.get("anchor", false)):
+		roles.append(UiText.t("锚定历"))
+	if bool(e.get("core", false)):
+		roles.append(UiText.t("气候中核历") + UiText.f("（月长方差 %.2f / 上限 %.2f）",
+				[SettingsStore.core_month_variance(norm), sqrt(mean) * 0.5]))
+	if roles.size() > 0:
+		line += "　[" + "、".join(roles) + "]"
+	var is_locked := str(current_world.get("anchor_calendar", "")) == str(e.get("id", "")) \
+			and bool(e.get("anchor", false))
+	if is_locked:
+		line += "　" + UiText.t("🔒 世界锚定历——月表/插入月/生成器已锁定（取消勾选或换选后可编辑）")
+	cal_validity.text = line
 
 
 func _on_cal_world_picked(index: int) -> void:
@@ -1634,20 +1705,26 @@ func _on_cal_entry_picked(index: int) -> void:
 func _on_cal_add() -> void:
 	if current_world.is_empty():
 		return
-	current_world["base_dates"].append({
-		"id": "cal%d" % (current_world["base_dates"].size() + 1), "offset_days": 0,
+	current_world["calendars"].append({
+		"id": "cal%d" % (current_world["calendars"].size() + 1), "offset_days": 0,
 	})
-	_select_cal_entry(current_world["base_dates"].size() - 1)
+	_select_cal_entry(current_world["calendars"].size() - 1)
 
 
 func _on_cal_del() -> void:
 	var e := _cal_entry()
 	if e.is_empty():
 		return
-	current_world["base_dates"].erase(e)
+	var eid := str(e.get("id", ""))
+	current_world["calendars"].erase(e)
+	if str(current_world.get("anchor_calendar", "")) == eid:
+		current_world["anchor_calendar"] = ""
+	if str(current_world.get("world_core", "")) == eid:
+		current_world["world_core"] = ""
 	cal_entry_idx = -1
 	_rebuild_cal_entry_pick()
 	_rebuild_cal_form()
+	_refresh_role_picks()
 
 
 func _on_cal_id_changed(t: String) -> void:
@@ -1828,6 +1905,8 @@ func _on_cal_gen_apply() -> void:
 			clampi(cal_gen_target_pick.selected, 0, maxi(0, cal_gen_target_pick.item_count - 1))))
 	if target.is_empty() or _cal_entry().is_empty():
 		return
+	if cal_gen_apply_btn.disabled:
+		return  # 世界锚定历月表锁定（批J）
 	var spec: Variant = null
 	match cal_gen_mode:
 		0:
@@ -1977,8 +2056,8 @@ func _make_fest_row(e: Dictionary, on_remove: Callable) -> HBoxContainer:
 	d_spin.step = 1
 	d_spin.value = float(int(e.get("d", 1)))
 	d_spin.custom_minimum_size = Vector2(70, 0)
-	# cal 下拉：本世界 base_dates；切换时重建 mid 下拉（月/插入月 id）
-	var base_dates: Array = w.get("base_dates", [])
+	# cal 下拉：本世界历法；切换时重建 mid 下拉（月/插入月 id）
+	var base_dates: Array = SettingsStore.calendar_entries(w)
 	cal_pick.clear()
 	cal_pick.add_item(UiText.t("（未指定）"), 0)
 	cal_pick.set_item_metadata(0, "")
@@ -2104,26 +2183,74 @@ func _on_fest_entry_add() -> void:
 	if not lists.has(fest_list_id):
 		lists[fest_list_id] = []
 	var first_cal := ""
-	var arr: Array = SettingsStore.load_world(fest_world_id).get("base_dates", [])
+	var arr: Array = SettingsStore.calendar_entries(SettingsStore.load_world(fest_world_id))
 	if not arr.is_empty():
 		first_cal = str(arr[0].get("id", ""))
 	lists[fest_list_id].append({"id": "", "cal": first_cal, "mid": "", "d": 1})
 	_rebuild_fest_entries()
 
 
-## 气候基准（批F 批复）：标记/取消本世界的伪公历条目；world 字段 climate_base。
-func _on_cal_base_toggled(pressed: bool) -> void:
+## 锚定历（批J 批复）：勾选 = 候选世界锚定历——绝对公历锚定口径 + 公转校准门槛
+## （年均偏差 ≤ 0.1 太阳日/年）；门槛不过 → 回弹勾选并拒绝。月表锁定只作用于
+## 世界页下拉选中的世界锚定历；多个锚定历可以并存。
+func _on_cal_anchor_toggled(pressed: bool) -> void:
 	if _cal_syncing or current_world.is_empty():
 		return
 	var e := _cal_entry()
 	if e.is_empty():
 		return
-	if pressed:
-		current_world["climate_base"] = str(e.get("id", ""))
+	if not pressed:
+		e["anchor"] = false
+		if str(current_world.get("anchor_calendar", "")) == str(e.get("id", "")):
+			current_world["anchor_calendar"] = ""
+		_refresh_role_picks()
+		_update_cal_validity()
+		return
+	var norm := CalendarRules.normalize(e.get("rules", {}))
+	var reason := ""
+	if norm.is_empty():
+		reason = UiText.t("规则非法——先修正月表/锚日/from/表达式")
 	else:
-		current_world["climate_base"] = ""
-	_rebuild_cal_entry_pick()
+		reason = SettingsStore.anchor_gate(current_world, norm)
+	if not reason.is_empty():
+		cal_base_check.set_pressed_no_signal(false)
+		_set_status(UiText.f("「%s」不能设为锚定历：%s——已拒绝", [str(e.get("id", "")), reason]))
+		return
+	e["anchor"] = true
+	_refresh_role_picks()
 	_update_cal_validity()
+	_set_status(UiText.f("「%s」已标记为锚定历（世界锚定历在世界页下拉选择）", [str(e.get("id", ""))]))
+
+
+## 气候中核历（批J 批复）：无闰月；月长方差 ≤ √年长/2；与其他中核历月份数互异。
+## 门槛不过 → 回弹勾选并拒绝。
+func _on_cal_core_toggled(pressed: bool) -> void:
+	if _cal_syncing or current_world.is_empty():
+		return
+	var e := _cal_entry()
+	if e.is_empty():
+		return
+	if not pressed:
+		e["core"] = false
+		if str(current_world.get("world_core", "")) == str(e.get("id", "")):
+			current_world["world_core"] = ""
+		_refresh_role_picks()
+		_update_cal_validity()
+		return
+	var norm := CalendarRules.normalize(e.get("rules", {}))
+	var reason := ""
+	if norm.is_empty():
+		reason = UiText.t("规则非法——先修正月表/锚日/from/表达式")
+	else:
+		reason = SettingsStore.core_gate(current_world, norm, str(e.get("id", "")))
+	if not reason.is_empty():
+		cal_core_check.set_pressed_no_signal(false)
+		_set_status(UiText.f("「%s」不能设为气候中核历：%s——已拒绝", [str(e.get("id", "")), reason]))
+		return
+	e["core"] = true
+	_refresh_role_picks()
+	_update_cal_validity()
+	_set_status(UiText.f("「%s」已标记为气候中核历（世界中核历在世界页下拉选择）", [str(e.get("id", ""))]))
 
 
 # ———————— 资源页（批D 批复：属性/引用/分组标记/守护删除）——————
@@ -2459,7 +2586,7 @@ func _on_save() -> void:
 		1:
 			_save_city_tab()
 		2:
-			# 历法页与世界页共用同一份世界文档（base_dates[].rules 就在世界 JSON 里）
+			# 历法页与世界页共用同一份世界文档（calendars[].rules 就在世界 JSON 里）
 			_save_world_tab()
 		3:
 			_save_fest_tab()
@@ -2505,21 +2632,44 @@ func _save_world_tab() -> void:
 		_set_status(UiText.t("没有可保存的世界"))
 		return
 	# 兜底（批D 批复）：历法规则非法（含锚日落在该历法不存在，如 14 月 35 日）→ 拒绝保存本页，
-	# 其余页面不受影响；后续推广至所有参数输入
-	for bd in current_world.get("base_dates", []):
+	# 其余页面不受影响；后续推广至所有参数输入。批J：角色门槛（锚定/中核）一并把守
+	for bd in SettingsStore.calendar_entries(current_world):
 		var rid := str(bd.get("id", ""))
 		if typeof(bd.get("rules", null)) == TYPE_DICTIONARY:
-			if CalendarRules.normalize(bd["rules"]).is_empty():
+			var norm := CalendarRules.normalize(bd["rules"])
+			if norm.is_empty():
 				_set_status(UiText.f("历法「%s」规则非法（锚日超出月长/月表/from/表达式错误）——本页拒绝保存，其余内容不受影响", [rid]))
 				return
-	var cb := str(current_world.get("climate_base", ""))
-	if not cb.is_empty():
-		var cb_ok := false
-		for bd in current_world.get("base_dates", []):
-			if str(bd.get("id", "")) == cb:
-				cb_ok = true
-		if not cb_ok:
-			_set_status(UiText.f("climate_base 指向不存在的历法「%s」——本页拒绝保存", [cb]))
+			if bool(bd.get("anchor", false)):
+				var ag := SettingsStore.anchor_gate(current_world, norm)
+				if not ag.is_empty():
+					_set_status(UiText.f("历法「%s」不满足锚定历条件（%s）——本页拒绝保存", [rid, ag]))
+					return
+			if bool(bd.get("core", false)):
+				var cg := SettingsStore.core_gate(current_world, norm, rid)
+				if not cg.is_empty():
+					_set_status(UiText.f("历法「%s」不满足气候中核历条件（%s）——本页拒绝保存", [rid, cg]))
+					return
+	# 天体参数（批复①）：潮汐锁定/半锁定暂拒绝，0.0.3 再议特殊历法
+	if float(current_world.get("orbital_days", 0)) <= 0.0 \
+			or float(current_world.get("rotation_days", 0.0)) == 0.0:
+		_set_status(UiText.t("公转/自转参数非法（需正数；自转不可为 0）——本页拒绝保存"))
+		return
+	if SettingsStore.is_tidal_lock(current_world):
+		_set_status(UiText.t("潮汐锁定/半锁定（|自转/公转| ∈ 0.8~1.25）暂不支持——0.0.3 再议特殊历法——本页拒绝保存"))
+		return
+	# 锚定历/中核历引用须有效且已勾选对应角色
+	for fkey in ["anchor_calendar", "world_core"]:
+		var fid := str(current_world.get(fkey, ""))
+		if fid.is_empty():
+			continue
+		var want_role := "anchor" if fkey == "anchor_calendar" else "core"
+		var ffound := false
+		for bd in SettingsStore.calendar_entries(current_world):
+			if str(bd.get("id", "")) == fid and bool(bd.get(want_role, false)):
+				ffound = true
+		if not ffound:
+			_set_status(UiText.f("%s 指向无效或未勾选对应角色的历法「%s」——本页拒绝保存", [fkey, fid]))
 			return
 	var wid := current_world_id
 	if not _save_key("world:" + wid):
@@ -4192,8 +4342,8 @@ func _rebuild_fac_form() -> void:
 	_clear_children(fac_city_boxes)
 	if has:
 		fac_id_edit.text = fac_faction_id
-		# 历法基准/副历法：本世界的 base_dates（副历法首项「不使用」）
-		var base_dates: Array = SettingsStore.load_world(fac_world_id).get("base_dates", [])
+		# 历法基准/副历法：本世界历法（副历法首项「不使用」）
+		var base_dates: Array = SettingsStore.calendar_entries(SettingsStore.load_world(fac_world_id))
 		_fill_system_pick(fac_cal_pick, base_dates, UiText.t("（未指定 → 公历）"),
 				str(f.get("calendar", "")), UiText.t("天"))
 		_fill_system_pick(fac_alt_pick, base_dates, UiText.t("（不使用）"),

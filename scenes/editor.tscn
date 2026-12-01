@@ -83,11 +83,56 @@ theme_override_constants/separation = 8
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
-text = "世界伪公历（气候基准）——气候数据按其月份划分；在「历法」页编辑"
+text = "世界锚定历——绝对公历锚定与公转校准（候选在「历法」页勾选「锚定历」）"
 
 [node name="ClimateBasePick" type="OptionButton" parent="Root/Column/Tabs/WorldTab/Form/ClimateBaseRow"]
 layout_mode = 2
 size_flags_horizontal = 3
+
+[node name="CoreRow" type="HBoxContainer" parent="Root/Column/Tabs/WorldTab/Form"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="CoreKey" type="Label" parent="Root/Column/Tabs/WorldTab/Form/CoreRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "世界气候中核历——气候月份划分与种子日期；城市 CSV 按月数自动匹配（候选在「历法」页勾选「气候中核历」）"
+
+[node name="CorePick" type="OptionButton" parent="Root/Column/Tabs/WorldTab/Form/CoreRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="OrbitRow" type="HBoxContainer" parent="Root/Column/Tabs/WorldTab/Form"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="OrbitKey" type="Label" parent="Root/Column/Tabs/WorldTab/Form/OrbitRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "公转周期 / 自转周期（地球日；自转逆行取负）"
+
+[node name="OrbitalSpin" type="SpinBox" parent="Root/Column/Tabs/WorldTab/Form/OrbitRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(130, 0)
+min_value = 0.01
+max_value = 100000.0
+step = 0.0001
+value = 365.2422
+
+[node name="RotationSpin" type="SpinBox" parent="Root/Column/Tabs/WorldTab/Form/OrbitRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(130, 0)
+min_value = -100000.0
+max_value = 100000.0
+step = 0.0001
+value = 0.99727
+
+[node name="SolarLabel" type="Label" parent="Root/Column/Tabs/WorldTab/Form/OrbitRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = ""
 
 [node name="TimeSection" type="VBoxContainer" parent="Root/Column/Tabs/WorldTab/Form"]
 layout_mode = 2
@@ -105,23 +150,6 @@ theme_override_constants/separation = 4
 [node name="AddBtn" type="Button" parent="Root/Column/Tabs/WorldTab/Form/TimeSection"]
 layout_mode = 2
 text = "＋ 添加基准时间"
-
-[node name="DateSection" type="VBoxContainer" parent="Root/Column/Tabs/WorldTab/Form"]
-layout_mode = 2
-theme_override_constants/separation = 4
-
-[node name="Title" type="Label" parent="Root/Column/Tabs/WorldTab/Form/DateSection"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
-text = "基准日期 base_dates —— 与现实日期差（天）；城市 calendar 引用其 id，非法/留空 → 公历"
-
-[node name="Rows" type="VBoxContainer" parent="Root/Column/Tabs/WorldTab/Form/DateSection"]
-layout_mode = 2
-theme_override_constants/separation = 4
-
-[node name="AddBtn" type="Button" parent="Root/Column/Tabs/WorldTab/Form/DateSection"]
-layout_mode = 2
-text = "＋ 添加基准日期"
 
 [node name="ParamSection" type="VBoxContainer" parent="Root/Column/Tabs/WorldTab/Form"]
 layout_mode = 2
@@ -510,7 +538,11 @@ theme_override_constants/separation = 8
 
 [node name="CalBaseCheck" type="CheckBox" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalBaseRow"]
 layout_mode = 2
-text = "世界伪公历（气候基准）—— 天数相差 = 公元1年1月1日起算的绝对日叠加，气候数据按本历法月份划分"
+text = "锚定历——绝对公历锚定（g 为绝对公历日期）；年均偏差 ≤ 0.1 太阳日/年才可勾选"
+
+[node name="CalCoreCheck" type="CheckBox" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalBaseRow"]
+layout_mode = 2
+text = "气候中核历——气候月份划分与种子日期；无闰月 · 月长方差 ≤ √年长/2 · 月份数互异"
 
 [node name="CalOffsetRow" type="HBoxContainer" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm"]
 layout_mode = 2

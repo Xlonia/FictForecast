@@ -492,6 +492,7 @@ func _init() -> void:
 	_run_rename_section()
 	# —— 27. 批F：世界伪公历（气候基准/天数相差/绝对日种子）+ 节日条目重命名 + 资源索引 ——
 	_run_pseudo_section()
+	_run_batch_j_section()
 	_finish()
 
 
@@ -755,7 +756,7 @@ func _run_calendar_b_section() -> void:
 	})
 	_check(not rules4.is_empty(), "4 月+插入月规则合法")
 	_check(CalendarRules.climate_column(rules4, "r1") == 2, "插入月气候列继承 after（m2）")
-	var eng := WeatherEngine.new(cd5, "calworld", {}, {}, rules4)
+	var eng := WeatherEngine.new(cd5, "calworld", {}, {}, {"part": rules4})
 	if eng == null:
 		_finish()
 		return
@@ -1021,7 +1022,7 @@ func _run_rename_section() -> void:
 	_check(SettingsStore.rename_calendar("rw", "a1", "a1x") == OK, "历法 a1 → a1x")
 	var w := SettingsStore.load_world("rw")
 	var ids: Array = []
-	for bd in w.get("base_dates", []):
+	for bd in SettingsStore.calendar_entries(w):
 		ids.append(str(bd.get("id", "")))
 	_check(ids == ["a1x", "a2"], "世界条目 id 已改")
 	var c1 := SettingsStore.load_city("c1")
@@ -1103,7 +1104,10 @@ humidity,70,60,50,40
 		],
 	})
 	_check(not pseudo.is_empty(), "伪公历规则合法")
-	var e := WeatherEngine.new(cd, "pw", {}, {}, pseudo, 3000277)
+	# 旧「伪公历 + 天数相差」语义 = 帧字典 {part, part_base = 锚日绝对日 − 天数相差}
+	var frame_pseudo := {"part": pseudo, "anchor_rules": pseudo, "part_g_ad": 0,
+			"part_base": AbsoluteCycles.days_from_civil(2000, 1, 1) - 3000277}
+	var e := WeatherEngine.new(cd, "pw", {}, {}, frame_pseudo)
 	var r1 := e.day_report(3001, 2, 10)
 	var r2 := e.day_report(3001, 2, 10)
 	_check(r1["high"] == r2["high"] and r1["low"] == r2["low"], "伪公历空间逐日确定性")
@@ -1111,7 +1115,8 @@ humidity,70,60,50,40
 	_check(int(e.month_report(3001, 2)["days"]) == 90, "伪公历月长 = 90")
 	_check(int(e.month_report(3001, 4)["days"]) == 95, "伪公历 4 月长 = 95（气候行数=伪公历月数）")
 	_check(r1["high"] != e.day_report(3002, 2, 10)["high"], "跨伪年同月日天气互异（绝对日不同）")
-	var e0 := WeatherEngine.new(cd, "pw", {}, {}, pseudo, 0)
+	var e0 := WeatherEngine.new(cd, "pw", {}, {}, {"part": pseudo, "anchor_rules": pseudo,
+			"part_g_ad": 0, "part_base": AbsoluteCycles.days_from_civil(2000, 1, 1)})
 	_check(r1["high"] != e0.day_report(3001, 2, 10)["high"],
 			"天数相差改变绝对日 → 种子不同（同伪日期）")
 	# 27.3 节日条目重命名 + 资源索引（临时数据根）
@@ -1147,7 +1152,8 @@ humidity,70,60,50,40
 		if str(row["kind"]) == "calendar":
 			cal_row = row
 	_check((cal_row["refs"] as Array).size() >= 2, "历法引用计数（城市 + 节日条目）")
-	_check(str(cal_row["note"]).contains("base"), "气候基准标记进索引")
+	_check(str(cal_row["note"]).contains("锚") and str(cal_row["note"]).contains("核"),
+			"角色标记进索引（迁移后的 climate_base 载体 = 锚定+中核）")
 	_check(SettingsStore.set_resource_tags("rw3", "felist:A", [" 桂正 ", "通用"]) == OK, "分组标记写入")
 	var res := SettingsStore.load_world_resources("rw3")
 	_check((res["tags"]["felist:A"] as Array) == ["桂正", "通用"], "分组标记去空白落盘")
@@ -1163,3 +1169,156 @@ humidity,70,60,50,40
 	for sub in ["Worlds", "Cities", "Climate", "Localization"]:
 		DirAccess.remove_absolute(root.path_join(sub))
 	DirAccess.remove_absolute(root)
+
+## 28. 批J：锚定历/气候中核历——天体参数与太阳日、角色门槛、默认历、迁移等价、帧换算、城市匹配。
+func _run_batch_j_section() -> void:
+	# 28.1 太阳日与公转目标（批复①：金星逆行 / 水星 3:2 / gliese832c 口径核对）
+	var w_earth := {"orbital_days": 365.2422, "rotation_days": 0.99727}
+	_check(absf(SettingsStore.solar_day_days(w_earth) - 1.0) < 0.0001, "地球太阳日 ≈ 1.000")
+	_check(absf(SettingsStore.orbital_year_solar(w_earth) - 365.2422) < 0.001, "地球公转目标 ≈ 365.2422 太阳日")
+	var w_venus := {"orbital_days": 224.701, "rotation_days": -243.025}
+	_check(absf(SettingsStore.solar_day_days(w_venus) - 116.75) < 0.01, "金星逆行太阳日 ≈ 116.75（自转取负）")
+	var w_mer := {"orbital_days": 87.969, "rotation_days": 58.646}
+	_check(absf(SettingsStore.solar_day_days(w_mer) - 175.94) < 0.05, "水星太阳日 ≈ 175.9（3:2 共振）")
+	var w_gl := {"orbital_days": 36.0, "rotation_days": 1.7}
+	_check(absf(SettingsStore.solar_day_days(w_gl) - 1.784) < 0.001, "gliese832c 太阳日 ≈ 1.784")
+	_check(absf(SettingsStore.orbital_year_solar(w_gl) - 20.176) < 0.001, "gliese832c 年 ≈ 20.18 太阳日")
+	_check(SettingsStore.is_tidal_lock({"orbital_days": 200.0, "rotation_days": 200.0}), "自转=公转 → 潮汐锁定")
+	_check(SettingsStore.is_tidal_lock({"orbital_days": 200.0, "rotation_days": 250.0}), "比值 1.25 边界 → 半锁定")
+	_check(not SettingsStore.is_tidal_lock({"orbital_days": 200.0, "rotation_days": 260.0}), "比值 1.3 → 非锁定（0.0.3 公转型）")
+	_check(not SettingsStore.is_tidal_lock({"orbital_days": 200.0, "rotation_days": 150.0}), "比值 0.75 → 非锁定")
+	_check(SettingsStore.is_tidal_lock(w_venus), "真金星比值 1.08 → 当前按锁定拒绝（0.0.3 再议）")
+	# 28.2 默认锚定历（批复⑤：裁剪公历 + 余数尾月）
+	var w181 := {"orbital_days": 182.0, "rotation_days": 1.0}  # 目标 181 太阳日
+	var da2 := SettingsStore.default_anchor_rules(w181)
+	_check(CalendarRules.days_in_year(da2, 2026) == 181, "裁剪公历 181 天 = 一月~六月整月")
+	_check(CalendarRules.month_mean_lengths(da2).size() == 6, "裁剪公历 181 天 → 6 个月")
+	var w182 := {"orbital_days": 183.0, "rotation_days": 1.0}  # 目标 182 → 七月余 1 天
+	var da3 := SettingsStore.default_anchor_rules(w182)
+	_check(CalendarRules.days_in_year(da3, 2026) == 182, "余数并入尾月（182 = 6 整月 + 七月 1 天）")
+	var da1 := SettingsStore.default_anchor_rules(w_earth)
+	# _mean_year_len 是 19 年窗估算（2026..2044 含 5 个闰年）→ 365 + 5/19 ≈ 365.263
+	_check(absf(CalendarRules._mean_year_len(da1) - 365.263) < 0.01, "默认锚定历（地球）保留公历置闰（19 年窗均值 365.26）")
+	# 28.3 默认气候中核历（批复③：均分 12 月；年首绑锚历）
+	var dc := SettingsStore.default_core_rules(w_earth, da1)
+	_check(not dc.is_empty(), "默认中核历（地球）= 12 月均分")
+	var lens := CalendarRules.month_mean_lengths(dc)
+	_check(lens.size() == 12 and is_equal_approx(float(lens[0]), 31.0) and is_equal_approx(float(lens[11]), 30.0),
+			"均分 = 5×31 + 7×30")
+	var acc := 0
+	for v in lens:
+		acc += int(round(v))
+	_check(acc == 365, "均分合计 365 天")
+	var dcg := SettingsStore.default_core_rules(w_gl, da1)
+	_check(CalendarRules.month_mean_lengths(dcg).size() == 12, "gliese 20 天年也均分 12 月（8×2 + 4×1）")
+	var dcs := SettingsStore.default_core_rules({"orbital_days": 6.0, "rotation_days": 1.0}, da1)
+	_check(dcs.is_empty(), "目标 < 12 太阳日 → 无默认中核历（需自建）")
+	# 28.4 角色门槛（批复②③）
+	var greg := CalendarRules.normalize({"anchor": {"y": 2026, "m": 1, "d": 1},
+			"months": SettingsStore.gregorian_month_spec()})
+	_check(not greg.is_empty(), "公历月表规则合法")
+	_check(SettingsStore.core_month_variance(greg) < sqrt(365.2425) * 0.5, "公历月长方差 ≈0.8 过关（≤ √年长/2 ≈ 9.55）")
+	_check(SettingsStore.core_gate({}, greg, "").is_empty(), "公历过中核历门槛（无闰月/方差/互异）")
+	var wild := CalendarRules.normalize({"anchor": {"y": 2026, "m": 1, "d": 1},
+			"months": [{"id": "a", "days": 5}, {"id": "b", "days": 300}]})
+	_check(not SettingsStore.core_gate({}, wild, "").is_empty(), "5/300 月长方差超限 → 拒绝")
+	var ins := CalendarRules.normalize({"anchor": {"y": 1, "m": 1, "d": 1},
+			"months": [{"id": "a", "days": 30}, {"id": "b", "days": 30}],
+			"inserts": [{"after": "a", "id": "r", "when": "1", "days": 3}]})
+	_check(not SettingsStore.core_gate({}, ins, "").is_empty(), "含插入月 → 拒绝")
+	var twelve := []
+	for k in 12:
+		twelve.append({"id": "z%d" % (k + 1), "days": 30})
+	var w12 := {"calendars": [
+		{"id": "c1", "core": true, "rules": {"anchor": {"y": 2026, "m": 1, "d": 1}, "months": SettingsStore.gregorian_month_spec()}},
+		{"id": "c2", "core": true, "rules": {"anchor": {"y": 1, "m": 1, "d": 1}, "months": twelve}},
+	]}
+	var c2n := CalendarRules.normalize(w12["calendars"][1]["rules"])
+	_check(not SettingsStore.core_gate(w12, c2n, "c2").is_empty(), "两个月数相同的中核历 → 互异拒绝")
+	var six := []
+	for k in 6:
+		six.append({"id": "s%d" % (k + 1), "days": 61})
+	var w13 := {"calendars": [
+		{"id": "c1", "core": true, "rules": {"anchor": {"y": 2026, "m": 1, "d": 1}, "months": SettingsStore.gregorian_month_spec()}},
+		{"id": "c3", "core": true, "rules": {"anchor": {"y": 1, "m": 1, "d": 1}, "months": six}},
+	]}
+	_check(SettingsStore.core_gate(w13, CalendarRules.normalize(w13["calendars"][1]["rules"]), "c3").is_empty(),
+			"月数互异（12 vs 6）→ 通过")
+	# 28.5 锚定门槛（批复①：≤ 0.1 太阳日/年）
+	_check(SettingsStore.anchor_gate(w_earth, greg).is_empty(), "公历 vs 地球公转偏差 0.0003 → 锚定过关")
+	var lunar_like := CalendarRules.normalize({"anchor": {"y": 1, "m": 1, "d": 1},
+			"months": [{"id": "a", "days": 30}, {"id": "b", "days": 29}]})
+	_check(not SettingsStore.anchor_gate(w_earth, lunar_like).is_empty(), "59 天年 vs 365.24 → 锚定拒绝")
+	# 28.6 迁移等价 + 帧换算（旧公式 vs 新公式逐位对账）
+	var mig := {
+		"seed": "", "base_times": [],
+		"base_dates": [
+			{"id": "Xnidnisie", "offset_days": 3000277.0},
+			{"id": "sol", "offset_days": 0.0, "rules": {
+				"anchor": {"y": 10226, "m": 1, "d": 1, "g": {"y": 10226, "m": 2, "d": 4}},
+				"months": [{"id": "m1", "days": 30}, {"id": "m2", "days": 30},
+					{"id": "m3", "days": 31}, {"id": "m4", "days": 31},
+					{"id": "m5", "days": 31}, {"id": "m6", "days": {"expr": "31 + int((posmod(y, 4) == 0 and posmod(y, 100) != 0) or posmod(y, 400) == 0)"}},
+					{"id": "m7", "days": 31}, {"id": "m8", "days": 30}, {"id": "m9", "days": 30},
+					{"id": "m10", "days": 30}, {"id": "m11", "days": 30}, {"id": "m12", "days": 30}],
+			}},
+		],
+		"climate_base": "",
+	}
+	var m2 := SettingsStore._migrate_world(mig.duplicate(true))
+	_check(m2.has("calendars") and not m2.has("base_dates") and not m2.has("climate_base"),
+			"迁移：base_dates→calendars，climate_base 退役")
+	_check(bool((m2["calendars"][0] as Dictionary).get("anchor", false))
+			and bool((m2["calendars"][0] as Dictionary).get("core", false)),
+			"迁移：伪公历载体（offset≠0 无 rules）自动获得锚定+中核角色（climate_base 被清空也按裁定恢复）")
+	var y0 := AbsoluteCycles.civil_from_days(AbsoluteCycles.days_from_civil(2026, 1, 1) + 3000277)
+	var xni_raw: Dictionary = (m2["calendars"][0] as Dictionary)["rules"]
+	_check(int(xni_raw["anchor"]["y"]) == int(y0.y), "迁移：物化公历锚年 Y0 = 2026-01-01 + 3000277 天")
+	var wj := {
+		"orbital_days": 365.2422, "rotation_days": 0.99727,
+		"anchor_calendar": "Xnidnisie", "world_core": "Xnidnisie",
+		"calendars": (m2["calendars"] as Array),
+	}
+	var frame := SettingsStore.engine_frame(wj, 12)
+	_check(bool(frame["match_ok"]) and str(frame["match_id"]) == "Xnidnisie", "12 月 CSV → 世界中核历匹配")
+	_check(bool(frame["seed_same"]) and is_zero_approx(float(frame["part_g_ad"])),
+			"锚历本体作分区：帧常数 0、种子同轨")
+	var part: Dictionary = frame["part"]
+	# 旧引擎键位：abs(伪日期 X) = days_greg(X) − 天数相差（X = 物化锚年 Y0 内任取一天）
+	var abs_new := CalendarRules.date_to_day_id(part, int(y0.y), "m12", 15) + int(frame["part_base"])
+	var abs_old := AbsoluteCycles.days_from_civil(int(y0.y), 12, 15) - 3000277
+	_check(abs_new == abs_old, "种子绝对日逐位等价旧引擎（abs(伪日期) = days_greg − 天数相差）")
+	var gad := SettingsStore.display_g_ad(frame["anchor_rules"],
+			CalendarRules.normalize((m2["calendars"][1] as Dictionary)["rules"]))
+	var probe_day := AbsoluteCycles.days_from_civil(2026, 12, 1)
+	var ad := CalendarRules.day_from_unix(frame["anchor_rules"], probe_day * 86400)
+	var dn_new := ad - gad
+	var dn_old := probe_day + 3000277 - AbsoluteCycles.days_from_civil(10226, 2, 4)
+	_check(dn_new == dn_old, "显示历法天数新旧公式逐位一致（现实 + 天数相差 − 锚日）")
+	var sdd := CalendarRules.day_to_date(frame["part"], ad)
+	var gdd := AbsoluteCycles.civil_from_days(probe_day + 3000277)
+	_check(int(sdd.y) == int(gdd.y) and int(sdd.mi) == int(gdd.m) and int(sdd.d) == int(gdd.d),
+			"锚历日期 = 旧伪公历日期 civil(现实 + 天数相差)")
+	# 28.7 城市匹配（批J：CSV 月数 → 中核历；跨核 doy 换算）
+	var core6 := {
+		"id": "core6", "core": true, "rules": {
+			"anchor": {"y": 5000, "m": 1, "d": 1, "g": {"y": 5000, "m": 1, "d": 1}},
+			"months": [{"id": "a", "days": 30}, {"id": "b", "days": 30}, {"id": "c", "days": 31},
+				{"id": "d", "days": 30}, {"id": "e", "days": 31}, {"id": "f", "days": 30}],
+		}}
+	var w3 := {
+		"orbital_days": 365.2422, "rotation_days": 0.99727,
+		"anchor_calendar": "Xnidnisie", "world_core": "Xnidnisie",
+		"calendars": (m2["calendars"] as Array) + [core6],
+	}
+	var m6 := SettingsStore.engine_frame(w3, 6)
+	_check(bool(m6["match_ok"]) and str(m6["match_id"]) == "core6" and not bool(m6["match_is_world"]),
+			"6 月 CSV → 非世界核心的 6 月中核历")
+	_check(not bool(m6["seed_same"]) and int(m6["y_off"]) == 0,
+			"跨中核历走 doy 换算；两历年首各绑框架年首 → 年号偏移 0")
+	var m9 := SettingsStore.engine_frame(w3, 9)
+	_check(not bool(m9["match_ok"]) and not str(m9["match_msg"]).is_empty(), "9 月 CSV 无匹配 → 报错信息")
+	var core6n := CalendarRules.normalize(core6["rules"])
+	_check(CalendarRules.year_start_day(core6n, 5000) == 0, "year_start_day 公开包装（锚年原点 = 0）")
+	_check(CalendarRules.year_start_day(core6n, 5001) == 182, "year_start_day 跨年累计（5001 年首 = 锚年 182 天）")
+	_check(CalendarRules.month_mean_lengths(core6n).size() == 6, "month_mean_lengths 采样（6 月）")

@@ -50,39 +50,75 @@ var climate: ClimateData
 var world_id := ""
 var world := {}   # Worlds/<id>.json（缺省字段走骨架默认）
 var city := {}    # Cities/<id>.json（lati/long 用于城市噪点）
-var pseudo := {}      # 世界伪公历（气候基准历法，归一化 rules）；空 = 现实公历
-var day_offset := 0   # 世界「天数相差」：公元1年1月1日起算的绝对日叠加（批F 批复）
+var part := {}        # 分区历法（城市匹配的气候中核历，归一化 rules）；空 = 公历兜底轨道
+var anchorr := {}     # 世界锚定历 rules（换算帧基准，批J）
+var part_g_ad := 0    # 分区历法 g（锚历框架日期）的锚历天数常数：分区天数 = 锚历天数 − 该值
+var part_base := 0    # 分区历法 day 0 的绝对公历日
+var seedr := {}       # 世界气候中核历 rules（种子日期基准，批J 批复）
+var seed_base := 0    # 种子历法 day 0 的绝对公历日
+var seed_y_off := 0   # 分区年号 → 种子年号（各自年首绑锚历框架年首）
+var seed_same := true # 分区与种子同一历法（免 doy 换算）
+var match_ok := true  # 城市按 CSV 月数匹配中核历的结果（false = 状态行报错，公历兜底）
+var match_msg := ""
+var core_id := ""     # 世界气候中核历 id（诊断显示）
 var _month_cache := {}  # "y|entry" -> month_report
 
 
 func _init(climate_data: ClimateData = null, world_id := "", world := {}, city := {},
-		pseudo_rules := {}, world_day_offset := 0) -> void:
+		frame: Dictionary = {}) -> void:
 	climate = climate_data
 	self.world_id = world_id
 	self.world = world
 	self.city = city
-	pseudo = pseudo_rules
-	day_offset = world_day_offset
+	part = frame.get("part", {})
+	anchorr = frame.get("anchor_rules", {})
+	part_g_ad = int(frame.get("part_g_ad", 0))
+	part_base = int(frame.get("part_base", 0))
+	seedr = frame.get("seed_rules", {})
+	seed_base = int(frame.get("seed_base", 0))
+	seed_y_off = int(frame.get("y_off", 0))
+	seed_same = bool(frame.get("seed_same", true))
+	match_ok = bool(frame.get("match_ok", true))
+	match_msg = str(frame.get("match_msg", ""))
+	core_id = str(frame.get("core_id", ""))
 
 
 func _cal_valid() -> bool:
-	return not pseudo.is_empty() and pseudo.has("months")
+	return not part.is_empty() and part.has("months")
 
 
-## 该 entry 的气候列：伪公历轨道=climate_column（插入月继承 after 月，批复 1）；公历=月序本身。
+## 该 entry 的气候列：历法轨道=climate_column（插入月继承 after 月，批复 1）；公历兜底=月序本身。
 func _col(entry: Dictionary) -> int:
-	return CalendarRules.climate_column(pseudo, str(entry.id)) if _cal_valid() else int(entry.mi)
+	return part_col(str(entry.id), int(entry.mi))
 
 
-## 伪公历日期 → **绝对公历日**（现实 unix 天数）。种子与平滑噪声都绑在这里：
-## 同一现实时刻全世界同一天气，显示历法（势力/城市）不参与计算（批F 批复）。
+## 主界面月面板/逐日路由用的分区气候列。
+func part_col(id: String, mi: int) -> int:
+	return CalendarRules.climate_column(part, id) if _cal_valid() else mi
+
+
+## 绝对 unix 秒 → 分区历法日期（主界面逐日路由用）；分区历法为空 → {}（公历兜底轨道）。
+func partition_date(abs_unix: int) -> Dictionary:
+	if not _cal_valid():
+		return {}
+	var ad := CalendarRules.day_from_unix(anchorr, abs_unix)
+	return CalendarRules.day_to_date(part, ad - part_g_ad)
+
+
+## 分区历法日期 → **绝对公历日**（现实 unix 天数）。种子与平滑噪声都绑在这里：
+## 同一现实时刻全世界同一天气（批F 批复）；城市用其他中核历时按「离元旦天数」
+## 换算到世界气候中核历再取种子日期（批J 批复：跨中核历气候连贯）。
 func _abs_unix_day(year: int, entry: Dictionary, d: int) -> int:
 	if _cal_valid():
-		var rel := CalendarRules.date_to_day_id(pseudo, year, str(entry.id), d)
+		var rel := CalendarRules.date_to_day_id(part, year, str(entry.id), d)
 		if rel < 0:
 			return 0
-		return rel + CalendarRules.anchor_unix(pseudo) / 86400 - day_offset
-	return AbsoluteCycles.days_from_civil(year, int(entry.mi), d) - day_offset
+		if seed_same or seedr.is_empty():
+			return rel + part_base
+		var doy := rel - CalendarRules.year_start_day(part, year)
+		var wday := CalendarRules.year_start_day(seedr, year + seed_y_off) + doy
+		return wday + seed_base
+	return AbsoluteCycles.days_from_civil(year, int(entry.mi), d)
 
 
 func _day_number(year: int, entry: Dictionary, d: int) -> int:
@@ -105,7 +141,7 @@ func _day_seeds(year: int, entry: Dictionary, d: int) -> Dictionary:
 ## 伪公历年首条目（年种子键）。
 func _first_entry(year: int) -> Dictionary:
 	if _cal_valid():
-		var act := CalendarRules.active_months(pseudo, year)
+		var act := CalendarRules.active_months(part, year)
 		return act[0] if not act.is_empty() else {"id": "_y", "mi": 1, "insert": false, "days": 1}
 	return {"id": "_y", "mi": 1, "insert": false, "days": 1}
 
@@ -113,7 +149,7 @@ func _first_entry(year: int) -> Dictionary:
 ## year+month（公历）或 year+entry_id（历法，含插入月）→ 生成条目。
 func _resolve_entry(year: int, month: int, entry_id := "") -> Dictionary:
 	if _cal_valid():
-		for e in CalendarRules.layout(pseudo, year):
+		for e in CalendarRules.layout(part, year):
 			if (not entry_id.is_empty() and str(e.id) == entry_id) \
 					or (entry_id.is_empty() and int(e.mi) == month):
 				return e
@@ -378,7 +414,7 @@ func _blend_entry(key: String, entry: Dictionary, day: int, year: int) -> float:
 	if _cal_valid():
 		days = int(entry.days)
 		own_col = _col(entry)
-		var ents := CalendarRules.active_months(pseudo, year)
+		var ents := CalendarRules.active_months(part, year)
 		var idx := -1
 		for k in ents.size():
 			if str(ents[k].id) == str(entry.id):
@@ -387,8 +423,8 @@ func _blend_entry(key: String, entry: Dictionary, day: int, year: int) -> float:
 		var prev_col := own_col
 		var next_col := own_col
 		if idx >= 0 and ents.size() > 1:
-			prev_col = CalendarRules.climate_column(pseudo, str(ents[(idx - 1 + ents.size()) % ents.size()].id))
-			next_col = CalendarRules.climate_column(pseudo, str(ents[(idx + 1) % ents.size()].id))
+			prev_col = CalendarRules.climate_column(part, str(ents[(idx - 1 + ents.size()) % ents.size()].id))
+			next_col = CalendarRules.climate_column(part, str(ents[(idx + 1) % ents.size()].id))
 		var fs := day - 0.5
 		var fe := days - day + 0.5
 		nb_col = prev_col if fs <= fe else next_col

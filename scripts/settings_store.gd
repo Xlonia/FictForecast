@@ -3,7 +3,7 @@ extends RefCounted
 ## 城市与世界的配置存取（JSON）+ 本地化（MiniYaml）+ 软件偏好。
 ##
 ## 目录约定（随工程走；导出后迁移到用户目录是后续工作）：
-##   res://Worlds/<世界ID>.json   世界设置：seed / base_times / base_dates / map（参考图与投影）
+##   res://Worlds/<世界ID>.json   世界设置：seed / base_times / calendars / map（参考图与投影）
 ##   res://Cities/<城市ID>.json   城市设置：long/lati/alti/anchor/map_x/map_y/times/timez/calendar/wallpaper/effects
 ##                                （城市ID = Climate/<城市ID>.csv 的文件名；name 走本地化 YAML）
 ##   res://Localization/<语言>.yaml  本地化：一语言一文件；组 cities / worlds / phenomena 下的 键 → 显示名，
@@ -93,7 +93,9 @@ static func data_writable() -> bool:
 const WORLD_DEFAULTS := {
 	"seed": "",
 	"base_times": [],  # [{ "id": String, "offset_minutes": int }] 基准时间（时区偏差分钟，投射到 0° 经线）
-	"base_dates": [],  # [{ "id": String, "offset_days": int }] 基准日期（与现实日期差天数）
+	"calendars": [],   # [{ "id", "offset_days"?, "rules"?, "anchor": bool, "core": bool }]
+	# 世界历法（批J 批复：伪公历职责拆分）——anchor=锚定历（绝对公历锚定+公转校准），
+	# core=气候中核历（气候月份划分+种子日期；无闰月、月长方差受限、月份数互异）
 	# —— 波动与日照参数（m2 批复：参数摆位，数值先给默认，具体定值后续再调）——
 	"axial_tilt_deg": 23.44,     # 地轴倾斜角：日照随纬度/季节分布的基础
 	"day_hours": 24.0,           # 一日小时数（自定义世界昼夜基准）
@@ -101,7 +103,10 @@ const WORLD_DEFAULTS := {
 	"month_smoothing": 0.5,      # 月内噪音平滑度 0..1——“让它稳定或者平滑一些”
 	"monthly_total_strength": 0.0,   # 月总量对账强度 0..1——“凑齐降水和月积温”
 	"phenomena_spread_days": 7.0,    # 现象出现日期离散（正态 σ·天）——“分布系数由用户来调整”
-	"climate_base": "",      # 世界伪公历（气候基准）= base_dates 里的条目 id；空 = 现实公历（批F 批复）
+	"orbital_days": 365.2422,    # 公转周期（地球日；回归年口径，岁差=0.0.3 待办）
+	"rotation_days": 0.99727,    # 自转周期（地球日，恒星日口径；逆行取负，如金星 -243.025）
+	"anchor_calendar": "",   # 世界锚定历 = calendars 里 anchor 标记的条目 id；空 = 裁剪公历默认（批J）
+	"world_core": "",        # 世界气候中核历 = calendars 里 core 标记的条目 id；空 = 12 月均分默认（批J）
 	"annual_compensation": 0.0,      # 年度补偿强度 0..1——异常雨热三步中和的 AB/B 步骤（引擎未实装，先摆位）
 	"map": {},  # 世界参考图与投影 { image, projection, lon_span, lat_top, lat_bottom, center_long }——骨架见 MapProjection.DEFAULTS
 }
@@ -132,8 +137,8 @@ const CITY_DEFAULTS := {
 	"alti": 0.0,
 	"times": "",     # 引用世界 base_times 的 id；非法/空 → UTC
 	"timez": 0,      # 时区偏差（分钟）
-	"calendar": "",  # 引用世界 base_dates 的 id；非法/空 → 公历
-	"calendar_alt": "",  # 副历法（批B，可空）：引用另一条 base_dates 的 id，仅作显示（DeepSeek 双历方案）
+	"calendar": "",  # 引用世界历法（calendars）的 id；非法/空 → 公历
+	"calendar_alt": "",  # 副历法（批B，可空）：引用另一条历法的 id，仅作显示（DeepSeek 双历方案）
 	"festivals": [], # 节日列表 id 数组（批C：多选分配，地方/通用列表并存——香港双节日模式）
 	"wallpaper": {}, # { 系列id: [路径, …] }
 	"effects": {},   # { 系列id: [标识, …] }
@@ -246,7 +251,7 @@ static func ensure_defaults() -> void:
 		save_world("default", {
 			"seed": "",
 			"base_times": [{"id": "utc", "offset_minutes": 0}],
-			"base_dates": [{"id": "gregorian", "offset_days": 0}],
+			"calendars": [{"id": "gregorian", "offset_days": 0}],
 		})
 	if not FileAccess.file_exists(loc_file()):
 		var cities := {}
@@ -317,11 +322,77 @@ static func load_climate(id: String) -> ClimateData:
 
 static func load_world(id: String) -> Dictionary:
 	var t := FfwPacks.read_data_text("Worlds/%s.json" % id)
+	var path := worlds_dir().path_join(id + ".json")
+	var parsed: Variant = null
 	if t != "":
-		var parsed = JSON.parse_string(t)
-		if typeof(parsed) == TYPE_DICTIONARY:
-			return _complete_json(parsed, WORLD_DEFAULTS)
-	return _load_json(worlds_dir().path_join(id + ".json"), WORLD_DEFAULTS)
+		parsed = JSON.parse_string(t)
+	elif FileAccess.file_exists(path):
+		var f := FileAccess.open(path, FileAccess.READ)
+		if f != null:
+			parsed = JSON.parse_string(f.get_as_text())
+	if typeof(parsed) == TYPE_DICTIONARY:
+		return _complete_json(_migrate_world(parsed), WORLD_DEFAULTS)
+	return _load_json(path, WORLD_DEFAULTS)
+
+
+## 批J 迁移（幂等）：base_dates → calendars（锚定历/气候中核历角色标记）。
+## 锚定载体 = climate_base 指向的条目；为空时取「无 rules 且 offset_days≠0」的伪公历载体
+## （诺维拉 Xnidnisie 3000277——批G 后工作区曾被手动清空 climate_base，按裁定恢复锚定口径）。
+## 载体为纯公历+天数差时物化公历月表：anchor{Y0-01-01} ↔ g{2026-01-01}，Y0 = 2026-01-01 + offset
+## （种子/划分逐位等价旧引擎：abs = days_greg(伪日期) = days_greg(显示日期)）。
+static func _migrate_world(data: Dictionary) -> Dictionary:
+	if not data.has("base_dates"):
+		return data
+	var arr: Array = data.get("base_dates", [])
+	var carrier := str(data.get("climate_base", ""))
+	if carrier.is_empty():
+		for bd in arr:
+			if not (bd is Dictionary) or (bd as Dictionary).has("rules"):
+				continue
+			if int((bd as Dictionary).get("offset_days", 0)) != 0:
+				carrier = str((bd as Dictionary).get("id", ""))
+				break
+	var out: Array = []
+	for bd in arr:
+		if not (bd is Dictionary):
+			continue
+		var e: Dictionary = (bd as Dictionary).duplicate(true)
+		var is_carrier := carrier != "" and str(e.get("id", "")) == carrier
+		if is_carrier and not e.has("rules"):
+			# 物化公历月表：锚年原点 = 伪年 Y0-01-01 ↔ 公历 g0（= Y0-01-01 的现实日期）
+			# —— 锚年取整年首（非平移后的当日），保证种子键与旧引擎逐位一致：
+			# abs(伪日期) = days_greg(伪日期) − offset = days_greg(对应现实日期)
+			var off := int(e.get("offset_days", 0))
+			var y0 := AbsoluteCycles.civil_from_days(AbsoluteCycles.days_from_civil(2026, 1, 1) + off)
+			var g0 := AbsoluteCycles.civil_from_days(AbsoluteCycles.days_from_civil(int(y0.y), 1, 1) - off)
+			e["rules"] = {
+				"anchor": {"y": int(y0.y), "m": 1, "d": 1,
+					"g": {"y": int(g0.y), "m": int(g0.m), "d": int(g0.d)}},
+				"months": gregorian_month_spec(),
+			}
+			e.erase("offset_days")
+		if is_carrier:
+			e["anchor"] = true
+			e["core"] = true
+			data["anchor_calendar"] = carrier  # 世界锚定历/世界中核历 = 伪公历载体（批复：基准日期设定改为锚定历）
+			data["world_core"] = carrier
+		out.append(e)
+	data.erase("base_dates")
+	data["calendars"] = out
+	data.erase("climate_base")
+	return data
+
+
+## 完整公历月表（2 月置闰表达式按显示年 y——伪公历框架即纯公历时间线，批F/批J）。
+static func gregorian_month_spec() -> Array:
+	return [
+		{"id": "m1", "days": 31}, {"id": "m2", "days": {
+			"expr": "28 + int((posmod(y, 4) == 0 and posmod(y, 100) != 0) or posmod(y, 400) == 0)"},
+		}, {"id": "m3", "days": 31}, {"id": "m4", "days": 30},
+		{"id": "m5", "days": 31}, {"id": "m6", "days": 30}, {"id": "m7", "days": 31},
+		{"id": "m8", "days": 31}, {"id": "m9", "days": 30}, {"id": "m10", "days": 31},
+		{"id": "m11", "days": 30}, {"id": "m12", "days": 31},
+	]
 
 
 static func save_world(id: String, data: Dictionary) -> Error:
@@ -744,11 +815,11 @@ static func loc_text(group: String, key: String, lang: String) -> String:
 	return _loc_lookup(group, key, lang)
 
 
-## 世界 base_dates[] 条目里的历法规则（批B）：id 匹配且 rules 合法时返回归一化结果，否则 {}。
+## 世界历法条目里的规则（批B）：id 匹配且 rules 合法时返回归一化结果，否则 {}。
 static func resolve_calendar_rules(world: Dictionary, want_id: String) -> Dictionary:
 	if want_id.is_empty() or world.is_empty():
 		return {}
-	for bd in world.get("base_dates", []):
+	for bd in calendar_entries(world):
 		if str(bd.get("id", "")) != want_id:
 			continue
 		var rules = bd.get("rules", null)
@@ -756,6 +827,278 @@ static func resolve_calendar_rules(world: Dictionary, want_id: String) -> Dictio
 			return {}
 		return CalendarRules.normalize(rules)
 	return {}
+
+
+# ———————— 锚定历 / 气候中核历（批J 批复：伪公历职责拆分）————————
+## 锚定历：绝对公历锚定 + 公转校准（年均偏差 ≤0.1 太阳日才可勾选，勾选后月表锁定）；
+##   世界锚定历唯一，定义整个换算框架（其余历法的 g 都按锚历框架日期解释）。
+## 气候中核历：气候月份划分 + 种子日期基准（无闰月；月长方差 ≤ √年长/2；多个中核历月份数互异）；
+##   世界气候中核历唯一（算种子），城市按 CSV 月数自动匹配中核历，跨中核历按「离元旦天数」换算。
+
+const TIDAL_LOCK_LO := 0.8    # |自转/公转| ∈ [0.8, 1.25] → 潮汐锁定/半锁定：暂拒绝（0.0.3 再议特殊历法）
+const TIDAL_LOCK_HI := 1.25
+const ANCHOR_DRIFT_MAX := 0.1  # 锚定历年均偏差上限（太阳日/年，批复①）
+
+static func calendar_entries(world: Dictionary) -> Array:
+	if world.has("calendars"):
+		return world.get("calendars", [])
+	return world.get("base_dates", [])  # 迁移前兜底（自检夹具等内存构造）
+
+
+static func is_anchor_cal(e: Dictionary) -> bool:
+	return bool(e.get("anchor", false))
+
+
+static func is_core_cal(e: Dictionary) -> bool:
+	return bool(e.get("core", false))
+
+
+## 太阳日长度（地球日）：|1/(1/自转 − 1/公转)|——金星 -243.025/224.701 → 116.75，水星 → 175.9。
+static func solar_day_days(world: Dictionary) -> float:
+	var orb := float(world.get("orbital_days", 365.2422))
+	var rot := float(world.get("rotation_days", 0.99727))
+	if orb <= 0.0 or rot == 0.0:
+		return 1.0
+	return absf(1.0 / (1.0 / rot - 1.0 / orb))
+
+
+## 公转周期折成太阳日（回归年目标；恒星年/回归年之差属岁差，0.0.3 待办）。
+## 潮汐锁定带内太阳日无定义（0.0.3 再议）——回退地球默认，避免门槛/警告出现 0 天目标。
+static func orbital_year_solar(world: Dictionary) -> float:
+	var orb := float(world.get("orbital_days", 365.2422))
+	var rot := float(world.get("rotation_days", 0.99727))
+	if orb <= 0.0 or rot == 0.0 or is_tidal_lock(world):
+		return 365.2422
+	return absf(orb / rot - 1.0)
+
+
+static func tidal_lock_ratio(world: Dictionary) -> float:
+	var orb := float(world.get("orbital_days", 365.2422))
+	var rot := float(world.get("rotation_days", 0.99727))
+	if orb <= 0.0:
+		return 0.0
+	return absf(rot / orb)
+
+
+static func is_tidal_lock(world: Dictionary) -> bool:
+	var r := tidal_lock_ratio(world)
+	return r >= TIDAL_LOCK_LO and r <= TIDAL_LOCK_HI
+
+
+## 世界锚定历：anchor_calendar 指向的 anchor 标记条目；空/缺失/非法 → 默认裁剪公历。
+static func get_anchor_cal(world: Dictionary) -> Dictionary:
+	var want := str(world.get("anchor_calendar", ""))
+	if not want.is_empty():
+		for e in calendar_entries(world):
+			if str(e.get("id", "")) == want and is_anchor_cal(e):
+				var n := CalendarRules.normalize(e.get("rules", {}))
+				if not n.is_empty():
+					return {"id": want, "rules": n, "is_default": false}
+	var n2 := default_anchor_rules(world)
+	return {"id": "", "rules": n2, "is_default": true}
+
+
+## 世界气候中核历：world_core 指向的 core 标记条目；空/缺失/非法 → 默认 12 月均分。
+static func get_world_core_cal(world: Dictionary, anchor_rules: Dictionary) -> Dictionary:
+	var want := str(world.get("world_core", ""))
+	if not want.is_empty():
+		for e in calendar_entries(world):
+			if str(e.get("id", "")) == want and is_core_cal(e):
+				var n := CalendarRules.normalize(e.get("rules", {}))
+				if not n.is_empty():
+					return {"id": want, "rules": n, "is_default": false}
+	var n2 := default_core_rules(world, anchor_rules)
+	return {"id": "", "rules": n2, "is_default": true}
+
+
+## 默认锚定历（批复⑤）：裁剪自现实公历——整月截断 + 余数并入尾月；目标 ≥365 保留公历置闰
+## （365.2422 vs 公历均值 365.2425 偏差 0.0003）。anchor/g 同日 = 绝对公历恒等锚定。
+static func default_anchor_rules(world: Dictionary) -> Dictionary:
+	var target := orbital_year_solar(world)
+	var months: Array = []
+	if target >= 365.0:
+		months = gregorian_month_spec()
+	else:
+		var total := maxi(1, int(round(target)))
+		const FIXED := [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+		var acc := 0
+		for k in 12:
+			var L: int = FIXED[k]
+			if acc + L <= total:
+				months.append({"id": "m%d" % (k + 1), "days": L})
+				acc += L
+		if acc < total:
+			months.append({"id": "mx", "days": total - acc})  # 余数尾月（批复⑤）
+	return CalendarRules.normalize({
+		"anchor": {"y": 2026, "m": 1, "d": 1, "g": {"y": 2026, "m": 1, "d": 1}},
+		"months": months,
+	})
+
+
+## 默认气候中核历（批复③）：按太阳日数量绝对均分 12 个月（余数天从第一个月逐月 +1）；
+## 年首绑锚定历年首（g = 锚历框架的「锚历锚年」1 月 1 日）。目标 < 12 太阳日 → 空（需自建中核历）。
+static func default_core_rules(world: Dictionary, anchor_rules: Dictionary) -> Dictionary:
+	var target := orbital_year_solar(world)
+	if target < 12.0:
+		return {}
+	var total := int(round(target))
+	var base := int(floor(float(total) / 12.0))
+	var extra := total - base * 12
+	var months: Array = []
+	for k in 12:
+		months.append({"id": "m%d" % (k + 1), "days": base + (1 if k < extra else 0)})
+	var gy := 2026
+	if not anchor_rules.is_empty():
+		gy = int(anchor_rules.anchor.y)  # 锚历锚年（显示年号）——中核历年号与锚历对齐
+	return CalendarRules.normalize({
+		"anchor": {"y": gy, "m": 1, "d": 1, "g": {"y": gy, "m": 1, "d": 1}},
+		"months": months,
+	})
+
+
+## 锚定历门槛（批复：勾选硬性条件）：年均偏差（太阳日/年）≤ 0.1。空串 = 通过。
+static func anchor_gate(world: Dictionary, rules: Dictionary) -> String:
+	if rules.is_empty():
+		return "规则非法"
+	var mean := CalendarRules._mean_year_len(rules)
+	var target := orbital_year_solar(world)
+	var dev := absf(mean - target)
+	if dev > ANCHOR_DRIFT_MAX:
+		return "年均 %.4f 天 vs 公转 %.4f 天，偏差 %.4f 超过 %.1f 天/年" % [mean, target, dev, ANCHOR_DRIFT_MAX]
+	return ""
+
+
+## 中核历月长方差（人口方差，各基准月 19 年窗均值）。
+static func core_month_variance(rules: Dictionary) -> float:
+	var lens := CalendarRules.month_mean_lengths(rules)
+	if lens.is_empty():
+		return 0.0
+	var acc := 0.0
+	for v in lens:
+		acc += float(v)
+	var mu := acc / lens.size()
+	var s := 0.0
+	for v in lens:
+		s += (float(v) - mu) * (float(v) - mu)
+	return s / lens.size()
+
+
+## 气候中核历门槛（批复②③）：无闰月；月长方差 ≤ √年长/2；与其他中核历月份数互异。空串 = 通过。
+static func core_gate(world: Dictionary, rules: Dictionary, exclude_id: String) -> String:
+	if rules.is_empty():
+		return "规则非法"
+	if (rules.inserts as Array).size() > 0:
+		return "含插入月——气候中核历不允许任何闰月"
+	var lens := CalendarRules.month_mean_lengths(rules)
+	var mean := CalendarRules._mean_year_len(rules)
+	var limit := sqrt(mean) * 0.5
+	var variance := core_month_variance(rules)
+	if variance > limit:
+		return "月长方差 %.2f 超限（上限 √%.2f/2 ≈ %.2f）——月长离均值太远的历法没资格做气候中核历" % [variance, mean, limit]
+	var n := lens.size()
+	for e in calendar_entries(world):
+		if str(e.get("id", "")) == exclude_id or not is_core_cal(e):
+			continue
+		var n2 := CalendarRules.normalize(e.get("rules", {}))
+		if n2.is_empty():
+			continue
+		if CalendarRules.month_mean_lengths(n2).size() == n:
+			return "与中核历「%s」月份数相同（%d 月）——多个中核历的月份数必须互异" % [str(e.get("id", "")), n]
+	return ""
+
+
+## 城市气候中核历匹配（批J）：CSV 月数 → 月数相同的中核历（世界中核历优先）。
+static func match_city_core(world: Dictionary, n_months: int) -> Dictionary:
+	var anchor := get_anchor_cal(world)
+	var core := get_world_core_cal(world, anchor["rules"])
+	var cands: Array = []
+	if not (core["rules"] as Dictionary).is_empty():
+		cands.append({"id": str(core["id"]), "rules": core["rules"], "is_world": true})
+	for e in calendar_entries(world):
+		if not is_core_cal(e):
+			continue
+		var eid := str(e.get("id", ""))
+		var n := CalendarRules.normalize(e.get("rules", {}))
+		if n.is_empty():
+			continue
+		var dup := false
+		for c in cands:
+			if str(c["id"]) == eid:
+				dup = true
+		if not dup:
+			cands.append({"id": eid, "rules": n, "is_world": false})
+	for c in cands:
+		if CalendarRules.month_mean_lengths(c["rules"]).size() == n_months:
+			return {"ok": true, "msg": "", "id": str(c["id"]), "rules": c["rules"],
+				"is_world": bool(c["is_world"]), "core_id": str(core["id"]),
+				"core_rules": core["rules"]}
+	return {"ok": false,
+		"msg": "没有 %d 月的气候中核历——请在「历法」页创建并勾选气候中核历" % n_months,
+		"id": "", "rules": {}, "is_world": false, "core_id": str(core["id"]),
+		"core_rules": core["rules"]}
+
+
+## 引擎/帧上下文（批J）：世界锚历 + 分区/种子中核历的换算常数。
+## part_base = 分区历法 day 0 的绝对公历日；seed_base = 种子历法 day 0 的绝对公历日；
+## y_off = 分区年号 → 种子年号（各自年首绑锚历框架年首；锚历本体年号 = 框架年号，偏移 0）。
+static func engine_frame(world: Dictionary, n_months: int) -> Dictionary:
+	var m := match_city_core(world, n_months)
+	var anchor := get_anchor_cal(world)
+	var ar: Dictionary = anchor["rules"]
+	var ag_days := AbsoluteCycles.days_from_civil(int(ar.g.y), int(ar.g.m), int(ar.g.d))
+	var out := {
+		"anchor_rules": ar, "anchor_id": str(anchor["id"]), "anchor_g_days": ag_days,
+		"part": {}, "part_g_ad": 0, "part_base": 0,
+		"seed_rules": {}, "seed_base": 0, "y_off": 0, "seed_same": true,
+		"core_id": str(m["core_id"]), "match_ok": true, "match_msg": "",
+		"match_id": str(m["id"]), "match_is_world": bool(m["is_world"]),
+	}
+	var part: Dictionary = m["rules"]
+	if not m["ok"] or part.is_empty():
+		out["match_ok"] = false
+		out["match_msg"] = str(m["msg"])
+		return out  # 分区缺失：引擎走公历兜底，状态行报错
+	out["part"] = part
+	var pid := str(m["id"])
+	var part_is_anchor := str(anchor["id"]) != "" and str(anchor["id"]) == pid
+	if part_is_anchor:
+		out["part_g_ad"] = 0
+		out["part_base"] = ag_days
+	else:
+		var pg: Dictionary = part.g
+		var pg_ad := CalendarRules.date_to_day(ar, int(pg.y), int(pg.m), int(pg.d))
+		out["part_g_ad"] = pg_ad
+		out["part_base"] = pg_ad + ag_days
+	var sr: Dictionary = m["core_rules"]
+	var sid := str(m["core_id"])
+	if not sr.is_empty():
+		var core_is_anchor := sid != "" and sid == str(anchor["id"])
+		var s_base := ag_days
+		if not core_is_anchor:
+			var cg: Dictionary = sr.g
+			s_base = CalendarRules.date_to_day(ar, int(cg.y), int(cg.m), int(cg.d)) + ag_days
+		out["seed_rules"] = sr
+		out["seed_base"] = s_base
+		out["seed_same"] = sid == pid or (sid == "" and pid == "")
+		if not out["seed_same"]:
+			# 年号对应：各自年首绑框架年首；锚历本体年号即框架年号（偏移 0）
+			var p_off := 0
+			if not part_is_anchor:
+				p_off = int(part.g.y) - int(part.anchor.y)
+			var s_off := 0
+			if not core_is_anchor:
+				s_off = int(sr.g.y) - int(sr.anchor.y)
+			out["y_off"] = p_off - s_off
+	return out
+
+
+## 显示历法 g（锚历框架日期）→ 锚历天数常数：显示天数 = 锚历天数 − 该常数。
+## 锚历本体（g 为绝对公历日期）作显示历法时直接以帧原点计——常数 0。
+static func display_g_ad(anchor_rules: Dictionary, rules: Dictionary, is_anchor := false) -> int:
+	if rules.is_empty() or anchor_rules.is_empty() or is_anchor:
+		return 0
+	var g: Dictionary = rules.g
+	return CalendarRules.date_to_day(anchor_rules, int(g.y), int(g.m), int(g.d))
 
 
 ## 读 JSON 并与默认骨架合并。文件里缺的键取默认值——**容器类默认值必须深拷贝**：
@@ -911,15 +1254,19 @@ static func rename_calendar(world_id: String, old_id: String, new_id: String) ->
 	if w.is_empty():
 		return ERR_DOES_NOT_EXIST
 	var ids: Array = []
-	for bd in w.get("base_dates", []):
+	for bd in calendar_entries(w):
 		ids.append(str(bd.get("id", "")))
 	if not ids.has(old_id):
 		return ERR_DOES_NOT_EXIST
 	if ids.has(new_id):
 		return ERR_ALREADY_EXISTS
-	for bd in w.get("base_dates", []):
+	for bd in calendar_entries(w):
 		if str(bd.get("id", "")) == old_id:
 			bd["id"] = new_id
+	if str(w.get("anchor_calendar", "")) == old_id:
+		w["anchor_calendar"] = new_id
+	if str(w.get("world_core", "")) == old_id:
+		w["world_core"] = new_id
 	save_world(world_id, w)
 	for cid in list_city_ids():
 		var cd := load_city(cid)
@@ -1017,22 +1364,6 @@ static func rename_faction(world_id: String, old_id: String, new_id: String) -> 
 	_rename_loc_key("factions", old_id, new_id)
 	return OK
 
-## 世界伪公历（气候基准，批F 批复）：climate_base 指向的 base_dates 条目。
-## offset_days 语义 = 「天数相差」——公元1年1月1日起算的绝对日叠加；rules 空 = 现实公历。
-static func get_climate_base(world: Dictionary) -> Dictionary:
-	var want := str(world.get("climate_base", ""))
-	if want.is_empty():
-		return {"id": "", "rules": {}, "offset_days": 0}
-	for bd in world.get("base_dates", []):
-		if str(bd.get("id", "")) == want:
-			return {
-				"id": want,
-				"rules": CalendarRules.normalize(bd.get("rules", {})),
-				"offset_days": int(bd.get("offset_days", 0)),
-			}
-	return {"id": "", "rules": {}, "offset_days": 0}
-
-
 ## 节日条目重命名（批D 批复第四本名）：全列表扫描改 id + festivals 本地化键同步。
 ## 各列表的重复条目（并集去重语义下的同一节日）一起改。
 static func rename_festival_entry(world_id: String, old_id: String, new_id: String) -> Error:
@@ -1108,7 +1439,6 @@ static func resource_index(world_id: String) -> Array:
 	if not list_world_ids().has(world_id):
 		return out
 	var w := load_world(world_id)
-	var cb_id := str(w.get("climate_base", ""))
 	var cities := {}
 	var factions := {}
 	var fest_lists := {}
@@ -1126,7 +1456,9 @@ static func resource_index(world_id: String) -> Array:
 		for e in fest["lists"][lid]:
 			fest_entries[str(e.get("id", ""))] = {"list": str(lid), "cal": str(e.get("cal", "")),
 					"mid": str(e.get("mid", "")), "d": int(e.get("d", 1))}
-	for bd in w.get("base_dates", []):
+	var cb_id := str(w.get("anchor_calendar", ""))
+	var wc_id := str(w.get("world_core", ""))
+	for bd in calendar_entries(w):
 		var cid := str(bd.get("id", ""))
 		var refs: Array = []
 		for cid2 in cities:
@@ -1144,8 +1476,14 @@ static func resource_index(world_id: String) -> Array:
 		var note := "greg"
 		if typeof(bd.get("rules", null)) == TYPE_DICTIONARY:
 			note = "rules"
+		if is_anchor_cal(bd):
+			note += "+锚"
+		if is_core_cal(bd):
+			note += "+核"
 		if cid == cb_id:
-			note += "+base"
+			note += "@世界锚定"
+		if cid == wc_id:
+			note += "@世界中核"
 		out.append({"kind": "calendar", "id": cid, "key": "calendar:" + cid,
 				"refs": refs, "note": note})
 	for lid in fest_lists:
@@ -1230,10 +1568,10 @@ static func delete_faction(world_id: String, faction_id: String) -> Error:
 
 static func delete_calendar(world_id: String, cal_id: String) -> Error:
 	var w := load_world(world_id)
-	if str(w.get("climate_base", "")) == cal_id:
-		return ERR_BUSY
+	if str(w.get("anchor_calendar", "")) == cal_id or str(w.get("world_core", "")) == cal_id:
+		return ERR_BUSY  # 世界锚定历/世界中核历不可删——先在世界页换选或在历法页取消勾选
 	var idx := -1
-	var arr: Array = w.get("base_dates", [])
+	var arr: Array = calendar_entries(w)
 	for i in arr.size():
 		if str(arr[i].get("id", "")) == cal_id:
 			idx = i
@@ -1254,5 +1592,8 @@ static func delete_calendar(world_id: String, cal_id: String) -> Error:
 			if str(e.get("cal", "")) == cal_id:
 				return ERR_BUSY
 	arr.remove_at(idx)
-	w["base_dates"] = arr
+	if w.has("base_dates"):
+		w["base_dates"] = arr
+	else:
+		w["calendars"] = arr
 	return save_world(world_id, w)
