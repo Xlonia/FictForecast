@@ -79,14 +79,14 @@
 			"offset_days": 0.0,
 			"rules": {
 				"anchor": {
-					"d": 1,
+					"d": 1.0,
 					"g": {
-						"d": 4,
-						"m": 2,
-						"y": 10226
+						"d": 4.0,
+						"m": 2.0,
+						"y": 10226.0
 					},
-					"m": 1,
-					"y": 10226
+					"m": 1.0,
+					"y": 10226.0
 				},
 				"inserts": [
 					{
@@ -483,7 +483,7 @@
 			"offset_minutes": 0.0
 		}
 	],
-	"climate_base": "Xnidnisie",
+	"climate_base": "",
 	"day_hours": 24.0,
 	"map": {
 		"center_long": 34.22,

@@ -1,13 +1,5 @@
 {
 	"lists": {
-		"Czhyhane_furi": [
-			{
-				"cal": "Xnidnisie_solar",
-				"d": 1.0,
-				"id": "Volnitzna",
-				"mid": "m6"
-			}
-		],
 		"Gvedno_common": [
 			{
 				"cal": "Xnidnisie_solar",
@@ -28,9 +20,17 @@
 				"mid": "m8"
 			}
 		],
-		"Hihay_Genesza_furi": [
+		"Volnitzna_Hihay_Genesza": [
 			{
 				"cal": "Xnidnisie_lunar",
+				"d": 1.0,
+				"id": "Volnitzna",
+				"mid": "m6"
+			}
+		],
+		"Volnizna_Czhyhane": [
+			{
+				"cal": "Xnidnisie_solar",
 				"d": 1.0,
 				"id": "Volnitzna",
 				"mid": "m6"
