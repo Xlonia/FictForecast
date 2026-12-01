@@ -75,6 +75,20 @@ text = "种子 seed（留空 = 按本地化键名派生）"
 custom_minimum_size = Vector2(240, 0)
 layout_mode = 2
 
+[node name="ClimateBaseRow" type="HBoxContainer" parent="Root/Column/Tabs/WorldTab/Form"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="ClimateBaseKey" type="Label" parent="Root/Column/Tabs/WorldTab/Form/ClimateBaseRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "世界伪公历（气候基准）——气候数据按其月份划分；在「历法」页编辑"
+
+[node name="ClimateBasePick" type="OptionButton" parent="Root/Column/Tabs/WorldTab/Form/ClimateBaseRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
 [node name="TimeSection" type="VBoxContainer" parent="Root/Column/Tabs/WorldTab/Form"]
 layout_mode = 2
 theme_override_constants/separation = 4
@@ -600,6 +614,180 @@ theme_override_constants/separation = 4
 [node name="AddBtn" type="Button" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalInsertsSection"]
 layout_mode = 2
 text = "＋ 添加插入月"
+
+[node name="CalGenSection" type="VBoxContainer" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="Title" type="Label" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "天数生成器（运算逻辑 + 参数输入）——选择目标与模式后生成，无需手写表达式"
+
+[node name="GenTargetRow" type="HBoxContainer" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="GenTargetKey" type="Label" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenTargetRow"]
+custom_minimum_size = Vector2(150, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "生成目标"
+
+[node name="GenTargetPick" type="OptionButton" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenTargetRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="GenModeRow" type="HBoxContainer" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="GenModeKey" type="Label" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenModeRow"]
+custom_minimum_size = Vector2(150, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "模式"
+
+[node name="GenModePick" type="OptionButton" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenModeRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="GenFixedRow" type="HBoxContainer" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="GenFixedKey" type="Label" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenFixedRow"]
+custom_minimum_size = Vector2(150, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "天数"
+
+[node name="GenFixedSpin" type="SpinBox" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenFixedRow"]
+custom_minimum_size = Vector2(120, 0)
+layout_mode = 2
+min_value = 1.0
+max_value = 999.0
+step = 1.0
+
+[node name="GenLeapRow" type="HBoxContainer" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="GenLeapKey" type="Label" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenLeapRow"]
+custom_minimum_size = Vector2(150, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "平年 / 闰年天数（400闰97）"
+
+[node name="GenLeapXSpin" type="SpinBox" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenLeapRow"]
+custom_minimum_size = Vector2(90, 0)
+layout_mode = 2
+min_value = 1.0
+max_value = 999.0
+step = 1.0
+value = 31.0
+
+[node name="GenLeapYSpin" type="SpinBox" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenLeapRow"]
+custom_minimum_size = Vector2(90, 0)
+layout_mode = 2
+min_value = 1.0
+max_value = 999.0
+step = 1.0
+value = 32.0
+
+[node name="GenCycRow" type="HBoxContainer" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="GenCycKey" type="Label" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenCycRow"]
+custom_minimum_size = Vector2(150, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "起算年 / 每 N 年闰"
+
+[node name="GenCycFromSpin" type="SpinBox" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenCycRow"]
+custom_minimum_size = Vector2(100, 0)
+layout_mode = 2
+min_value = -100000000.0
+max_value = 100000000.0
+step = 1.0
+
+[node name="GenCycNSpin" type="SpinBox" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenCycRow"]
+custom_minimum_size = Vector2(80, 0)
+layout_mode = 2
+min_value = 2.0
+max_value = 100000.0
+step = 1.0
+value = 4.0
+
+[node name="GenCycXKey" type="Label" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenCycRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "平年"
+
+[node name="GenCycXSpin" type="SpinBox" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenCycRow"]
+custom_minimum_size = Vector2(80, 0)
+layout_mode = 2
+min_value = 1.0
+max_value = 999.0
+step = 1.0
+
+[node name="GenCycYKey" type="Label" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenCycRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "闰年"
+
+[node name="GenCycYSpin" type="SpinBox" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenCycRow"]
+custom_minimum_size = Vector2(80, 0)
+layout_mode = 2
+min_value = 1.0
+max_value = 999.0
+step = 1.0
+
+[node name="GenSeqRow" type="HBoxContainer" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="GenSeqFromKey" type="Label" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenSeqRow"]
+custom_minimum_size = Vector2(150, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "起算年 (from)"
+
+[node name="GenSeqFromSpin" type="SpinBox" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenSeqRow"]
+custom_minimum_size = Vector2(100, 0)
+layout_mode = 2
+min_value = -100000000.0
+max_value = 100000000.0
+step = 1.0
+
+[node name="GenSeqKey" type="Label" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenSeqRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "数列（逗号分隔）"
+
+[node name="GenSeqEdit" type="LineEdit" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenSeqRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "如 30,29,30,29"
+
+[node name="GenExprRow" type="HBoxContainer" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="GenExprKey" type="Label" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenExprRow"]
+custom_minimum_size = Vector2(150, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "表达式（变量 y/a/i/m/gy）"
+
+[node name="GenExprEdit" type="LineEdit" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenExprRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="GenApplyBtn" type="Button" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection"]
+layout_mode = 2
+text = "⇊ 生成到目标"
 
 [node name="CalValidity" type="Label" parent="Root/Column/Tabs/CalTab/CalScroll/CalForm"]
 layout_mode = 2

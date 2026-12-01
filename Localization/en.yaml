@@ -404,3 +404,36 @@ ui:
   偏差提示：当前历法每年平均 %.2f 天，目标为 %.2f 天，相差 %.2f 天（缓慢漂移，是否如此由设定决定）: Drift notice: this calendar averages %.2f days/year, target %.2f days, off by %.2f days (slow drift — intentional if your setting says so)
   ✓ 与本世界公转一致（年均 %.2f 天）: ✓ Matches the world's orbit (average %.2f days/year)
   网页版暂不支持设置编辑器（需独立进程）——数据请用桌面版编辑后随包携带: Web build does not support the settings editor (separate process required) — edit data in the desktop build and ship it with the package
+  重命名（引用同步）: Rename (references sync)
+  新 id：所有引用此 id 的实体将同步修改（城市/势力/节日/本地化名）。: New id: every entity referencing this id will be updated (cities/factions/festivals/localized names).
+  重命名: Rename
+  （无——现实公历）: (none — real Gregorian)
+  %s（闰 %s）: %s (leap %s)
+  固定天数: Fixed days
+  数列: Sequence
+  闰月·公转式（400闰97）: Leap month · orbital (400/97)
+  闰月·周期（每 N 年）: Leap month · every N years
+  表达式: Expression
+  %d 天: %d days
+  %d 天×%d 循环: %d days × %d cycle
+  规则: rule
+  数列含非整数项——未生成: Sequence contains non-integer items — not generated
+  数列为空——未生成: Sequence is empty — not generated
+  表达式为空——未生成: Expression is empty — not generated
+  已为「%s」生成天数规则: Generated day rules for '%s'
+  历法「%s」规则非法（锚日超出月长/月表/from/表达式错误）——本页拒绝保存，其余内容不受影响: Calendar '%s' has invalid rules (anchor beyond month length / month table / from / expression) — this page's save was rejected; other content is unaffected
+  climate_base 指向不存在的历法「%s」——本页拒绝保存: climate_base points to non-existent calendar '%s' — this page's save was rejected
+  世界伪公历（气候基准）——气候数据按其月份划分；在「历法」页编辑: World pseudo-Gregorian (climate base) — climate rows follow its months; edit on the Calendar tab
+  天数生成器（运算逻辑 + 参数输入）——选择目标与模式后生成，无需手写表达式: Day generator (logic + parameter inputs) — pick a target and mode, then generate; no need to hand-write expressions
+  生成目标: Target
+  模式: Mode
+  天数: Days
+  平年 / 闰年天数（400闰97）: Common / leap days (400/97)
+  起算年 / 每 N 年闰: Base year / leap every N years
+  平年: Common
+  闰年: Leap
+  起算年 (from): Base year (from)
+  数列（逗号分隔）: Sequence (comma-separated)
+  如 30,29,30,29: e.g. 30,29,30,29
+  表达式（变量 y/a/i/m/gy）: Expression (vars y/a/i/m/gy)
+  ⇊ 生成到目标: ⇊ Generate to target

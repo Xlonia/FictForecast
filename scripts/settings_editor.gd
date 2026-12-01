@@ -147,6 +147,26 @@ var _form_syncing := false          # 表单回填期间屏蔽控件回写
 @onready var res_world_pick: OptionButton = $Root/Column/Tabs/ResTab/ResTop/ResWorldPick
 @onready var res_refresh_btn: Button = $Root/Column/Tabs/ResTab/ResTop/ResRefreshBtn
 @onready var res_rows: VBoxContainer = $Root/Column/Tabs/ResTab/ResScroll/ResRows
+@onready var climate_base_pick: OptionButton = $Root/Column/Tabs/WorldTab/Form/ClimateBaseRow/ClimateBasePick
+@onready var cal_base_row: HBoxContainer = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalBaseRow
+@onready var cal_gen_target_pick: OptionButton = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenTargetRow/GenTargetPick
+@onready var cal_gen_mode_pick: OptionButton = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenModeRow/GenModePick
+@onready var cal_gen_fixed_row: HBoxContainer = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenFixedRow
+@onready var cal_gen_fixed_spin: SpinBox = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenFixedRow/GenFixedSpin
+@onready var cal_gen_leap_row: HBoxContainer = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenLeapRow
+@onready var cal_gen_leap_x_spin: SpinBox = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenLeapRow/GenLeapXSpin
+@onready var cal_gen_leap_y_spin: SpinBox = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenLeapRow/GenLeapYSpin
+@onready var cal_gen_cyc_row: HBoxContainer = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenCycRow
+@onready var cal_gen_cyc_from_spin: SpinBox = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenCycRow/GenCycFromSpin
+@onready var cal_gen_cyc_n_spin: SpinBox = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenCycRow/GenCycNSpin
+@onready var cal_gen_cyc_x_spin: SpinBox = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenCycRow/GenCycXSpin
+@onready var cal_gen_cyc_y_spin: SpinBox = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenCycRow/GenCycYSpin
+@onready var cal_gen_seq_row: HBoxContainer = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenSeqRow
+@onready var cal_gen_seq_from_spin: SpinBox = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenSeqRow/GenSeqFromSpin
+@onready var cal_gen_seq_edit: LineEdit = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenSeqRow/GenSeqEdit
+@onready var cal_gen_expr_row: HBoxContainer = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenExprRow
+@onready var cal_gen_expr_edit: LineEdit = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenExprRow/GenExprEdit
+@onready var cal_gen_apply_btn: Button = $Root/Column/Tabs/CalTab/CalScroll/CalForm/CalGenSection/GenApplyBtn
 
 # —— 地图页：参考图 + 投影 + 经纬范围（挂在当前世界文档上）；城市定点（点击即存）——
 @onready var map_world_pick: OptionButton = $Root/Column/Tabs/MapTab/MapTop/MapWorldPick
@@ -264,6 +284,7 @@ var fac_data := {}       # 势力文档 {"factions": {势力id: {cities/calendar
 var fac_faction_id := "" # 势力页当前势力 id
 var cal_entry_idx := -1  # 历法页当前 base_dates 下标（与世界页共用 current_world 文档）
 var _cal_syncing := false
+var cal_gen_mode := 0  # 0 固定 / 1 数列 / 2 闰月·公转式 / 3 闰月·周期 / 4 表达式
 var _fest_syncing := false
 var _fac_syncing := false
 var res_world_id := ""   # 资源页当前世界（resources 附属文件，批D 批复）
@@ -364,6 +385,7 @@ func _ready() -> void:
 func _connect_signals() -> void:
 	# —— 世界页 ——
 	world_pick.item_selected.connect(_on_world_picked)
+	climate_base_pick.item_selected.connect(_on_climate_base_picked)
 	new_btn.pressed.connect(_on_world_created)
 	time_add_btn.pressed.connect(_on_add_base_time)
 	date_add_btn.pressed.connect(_on_add_base_date)
@@ -408,6 +430,8 @@ func _connect_signals() -> void:
 	cal_month_add.pressed.connect(_on_cal_month_add)
 	cal_insert_add.pressed.connect(_on_cal_insert_add)
 	cal_base_check.toggled.connect(_on_cal_base_toggled)
+	cal_gen_mode_pick.item_selected.connect(_on_cal_gen_mode_picked)
+	cal_gen_apply_btn.pressed.connect(_on_cal_gen_apply)
 
 	# —— 节日页 ——
 	fest_world_pick.item_selected.connect(_on_fest_world_picked)
@@ -532,6 +556,25 @@ func _build_dialogs() -> void:
 		if action == "discard":
 			_discard_recovery())
 	add_child(_recover_dialog)
+	# 重命名（引用同步，m4.8 修复：此前对话框从未被构建——_popup 对 null 报错，用户看到「没做/故障」）
+	_rename_dialog = ConfirmationDialog.new()
+	_rename_dialog.title = UiText.t("重命名（引用同步）")
+	_rename_dialog.dialog_text = UiText.t("新 id：所有引用此 id 的实体将同步修改（城市/势力/节日/本地化名）。")
+	_rename_dialog.min_size = Vector2i(440, 0)
+	var rename_host: Container = null
+	if _rename_dialog.has_method("get_vbox"):
+		rename_host = _rename_dialog.call("get_vbox")
+	if rename_host == null:
+		rename_host = VBoxContainer.new()
+		rename_host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_rename_dialog.add_child(rename_host)
+	_rename_edit = LineEdit.new()
+	_rename_edit.custom_minimum_size = Vector2(360, 0)
+	rename_host.add_child(_rename_edit)
+	_rename_dialog.get_ok_button().text = UiText.t("重命名")
+	_rename_dialog.get_cancel_button().text = UiText.t("取消")
+	_rename_dialog.confirmed.connect(_on_rename_confirmed)
+	add_child(_rename_dialog)
 	_apply_dialog_texts()
 
 
@@ -544,6 +587,10 @@ func _apply_dialog_texts() -> void:
 	_recover_dialog.ok_button_text = UiText.t("保留草稿")
 	_recover_discard_btn.text = UiText.t("放弃草稿")
 	_recover_dialog.get_cancel_button().visible = false
+	_rename_dialog.title = UiText.t("重命名（引用同步）")
+	_rename_dialog.dialog_text = UiText.t("新 id：所有引用此 id 的实体将同步修改（城市/势力/节日/本地化名）。")
+	_rename_dialog.ok_button_text = UiText.t("重命名")
+	_rename_dialog.get_cancel_button().text = UiText.t("取消")
 
 
 # ———————— 文档模型：key = "种类:ID" ————————
@@ -876,6 +923,7 @@ func _select_world(id: String) -> void:
 			break
 	seed_edit.text = str(current_world.get("seed", ""))
 	seed_edit.editable = id != ""
+	_refresh_climate_base_pick()
 	for sp in [w_temp_sigma_spin, w_smooth_spin, w_total_spin, w_spread_spin, w_comp_spin]:
 		sp.editable = id != ""
 	# [m2.1 隐藏·下版本可能启用] axial_tilt_deg / day_hours 的回填行
@@ -893,6 +941,7 @@ func _select_world(id: String) -> void:
 	cal_entry_idx = -1
 	_rebuild_cal_entry_pick()
 	_rebuild_cal_form()
+	_refresh_cal_gen()
 
 
 func _on_world_picked(index: int) -> void:
@@ -929,6 +978,31 @@ func _on_world_created() -> void:
 	_select_world(id)
 	new_id_edit.text = ""
 	_set_status(UiText.f("已创建 Worlds/%s.json（尚未保存本地化改名）", [id]))
+
+
+## 世界页单伪公历设置（批G 批复）：世界只有一个伪公历（气候基准），下拉指向 base_dates 条目；
+## 空 = 现实公历。与「历法」页的 climate_base 勾选写同一字段，随世界文档一并落盘。
+func _refresh_climate_base_pick() -> void:
+	climate_base_pick.clear()
+	climate_base_pick.add_item(UiText.t("（无——现实公历）"), 0)
+	climate_base_pick.set_item_metadata(0, "")
+	var cb := str(current_world.get("climate_base", ""))
+	var idx := 0
+	for bd in current_world.get("base_dates", []):
+		idx += 1
+		var bid := str(bd.get("id", ""))
+		climate_base_pick.add_item(bid, 0)
+		climate_base_pick.set_item_metadata(idx, bid)
+		if bid == cb:
+			climate_base_pick.select(idx)
+	if cb.is_empty():
+		climate_base_pick.select(0)
+
+
+func _on_climate_base_picked(index: int) -> void:
+	if _form_syncing or current_world.is_empty():
+		return
+	current_world["climate_base"] = str(climate_base_pick.get_item_metadata(index))
 
 
 func _rebuild_time_rows() -> void:
@@ -1347,6 +1421,7 @@ func _select_cal_entry(idx: int) -> void:
 	cal_entry_idx = idx
 	_rebuild_cal_entry_pick()
 	_rebuild_cal_form()
+	_refresh_cal_gen()
 
 
 func _rebuild_cal_form() -> void:
@@ -1632,6 +1707,174 @@ func _on_cal_month_add() -> void:
 	r["months"].append({"id": "m%d" % (r["months"].size() + 1), "days": 30})
 	_rebuild_cal_month_rows()
 	_update_cal_validity()
+
+
+## 天数生成器（批D 批复「运算逻辑 + 参数输入」）：选择目标（月/插入月）与模式，
+## 由参数生成天数规则——固定 / 数列 / 闰月·公转式 / 闰月·周期 / 表达式。
+func _on_cal_gen_mode_picked(index: int) -> void:
+	cal_gen_mode = index
+	var fixed := index == 0
+	var seq := index == 1
+	var leap := index == 2
+	var cyc := index == 3
+	var expr := index == 4
+	cal_gen_fixed_row.visible = fixed
+	cal_gen_seq_row.visible = seq
+	cal_gen_leap_row.visible = leap
+	cal_gen_cyc_row.visible = cyc
+	cal_gen_expr_row.visible = expr
+
+
+func _refresh_cal_gen() -> void:
+	# 目标下拉：月 + 插入月 id；模式与参数按目标现值回填
+	var ids := PackedStringArray()
+	var names := PackedStringArray()
+	var e := _cal_entry()
+	if not e.is_empty():
+		var rules: Dictionary = e.get("rules", {})
+		for m in rules.get("months", []):
+			ids.append(str(m.get("id", "")))
+			names.append("%s（%s）" % [str(m.get("id", "")), _days_brief(m.get("days", null))])
+		for ins in rules.get("inserts", []):
+			ids.append(str(ins.get("id", "")))
+			names.append("%s（闰 %s）" % [str(ins.get("id", "")), _days_brief(ins.get("days", null))])
+	cal_gen_target_pick.clear()
+	for i in ids.size():
+		cal_gen_target_pick.add_item(names[i], 0)
+		cal_gen_target_pick.set_item_metadata(i, ids[i])
+	if ids.size() > 0:
+		cal_gen_target_pick.select(0)
+		_load_cal_gen_params(str(ids[0]))
+	else:
+		_load_cal_gen_params("")
+	# 模式选项（只建一次）
+	if cal_gen_mode_pick.item_count == 0:
+		for m in ["固定天数", "数列", "闰月·公转式（400闰97）", "闰月·周期（每 N 年）", "表达式"]:
+			cal_gen_mode_pick.add_item(UiText.t(str(m)), 0)
+	cal_gen_mode_pick.select(clampi(cal_gen_mode, 0, 4))
+	_on_cal_gen_mode_picked(cal_gen_mode)
+
+
+## 天数摘要（下拉显示用）：固定数显示数字；数列/表达式显示「规则」。
+static func _days_brief(spec: Variant) -> String:
+	if typeof(spec) == TYPE_INT:
+		return "%d 天" % spec
+	if typeof(spec) == TYPE_FLOAT:
+		return "%d 天" % int(round(spec))
+	if typeof(spec) == TYPE_DICTIONARY:
+		if (spec as Dictionary).has("seq"):
+			var sq: Array = (spec as Dictionary)["seq"]
+			return "%d 天×%d 循环" % [int(sq[0]), sq.size()]
+		return "规则"
+	return "?"
+
+
+func _load_cal_gen_params(target_id: String) -> void:
+	# 从目标现值反推模式与参数（生成器输出可无损回读；外来表达式落表达式模式）
+	if target_id.is_empty():
+		return
+	var spec: Variant = null
+	var e := _cal_entry()
+	var rules: Dictionary = e.get("rules", {})
+	for m in rules.get("months", []):
+		if str(m.get("id", "")) == target_id:
+			spec = m.get("days", null)
+	for ins in rules.get("inserts", []):
+		if str(ins.get("id", "")) == target_id:
+			spec = ins.get("days", null)
+	if spec == null:
+		return
+	if typeof(spec) == TYPE_INT:
+		cal_gen_mode = 0
+		cal_gen_fixed_spin.set_value_no_signal(float(spec))
+	elif typeof(spec) == TYPE_DICTIONARY and (spec as Dictionary).has("seq"):
+		cal_gen_mode = 1
+		var s: Dictionary = spec
+		cal_gen_seq_from_spin.set_value_no_signal(float(int(s.get("from", 0))))
+		var vals := PackedStringArray()
+		for x in s.get("seq", []):
+			vals.append(str(int(x)))
+		cal_gen_seq_edit.text = ",".join(vals)
+	elif typeof(spec) == TYPE_DICTIONARY and (spec as Dictionary).has("expr"):
+		var s2 := str((spec as Dictionary)["expr"])
+		var re_g := RegEx.create_from_string("^([0-9]+) if \\(posmod\\(y, 4\\) == 0 and posmod\\(y, 100\\) != 0\\) or posmod\\(y, 400\\) == 0 else ([0-9]+)$")
+		var m_g := re_g.search(s2)
+		var re_x := RegEx.create_from_string("^([0-9]+) \\+ int\\(\\(posmod\\(y, 4\\) == 0 and posmod\\(y, 100\\) != 0\\) or posmod\\(y, 400\\) == 0\\)$")
+		var m_x := re_x.search(s2)
+		var re_c := RegEx.create_from_string("^([0-9]+) if posmod\\(y - ([0-9]+), ([0-9]+)\\) == 0 else ([0-9]+)$")
+		var m_c := re_c.search(s2)
+		if m_g != null:
+			cal_gen_mode = 2
+			cal_gen_leap_x_spin.set_value_no_signal(float(int(m_g.get_string(1))))
+			cal_gen_leap_y_spin.set_value_no_signal(float(int(m_g.get_string(2))))
+		elif m_x != null:
+			cal_gen_mode = 2
+			cal_gen_leap_x_spin.set_value_no_signal(float(int(m_x.get_string(1))))
+			cal_gen_leap_y_spin.set_value_no_signal(float(int(m_x.get_string(1)) + 1))
+		elif m_c != null:
+			cal_gen_mode = 3
+			cal_gen_cyc_y_spin.set_value_no_signal(float(int(m_c.get_string(1))))
+			cal_gen_cyc_from_spin.set_value_no_signal(float(int(m_c.get_string(2))))
+			cal_gen_cyc_n_spin.set_value_no_signal(float(int(m_c.get_string(3))))
+			cal_gen_cyc_x_spin.set_value_no_signal(float(int(m_c.get_string(4))))
+		else:
+			cal_gen_mode = 4
+			cal_gen_expr_edit.text = s2
+	_on_cal_gen_mode_picked(cal_gen_mode)
+
+
+func _on_cal_gen_apply() -> void:
+	var target := str(cal_gen_target_pick.get_item_metadata(
+			clampi(cal_gen_target_pick.selected, 0, maxi(0, cal_gen_target_pick.item_count - 1))))
+	if target.is_empty() or _cal_entry().is_empty():
+		return
+	var spec: Variant = null
+	match cal_gen_mode:
+		0:
+			spec = int(cal_gen_fixed_spin.value)
+		1:
+			var seq: Array = []
+			for s in cal_gen_seq_edit.text.split(","):
+				var sv := s.strip_edges()
+				if not sv.is_valid_int():
+					_set_status(UiText.t("数列含非整数项——未生成"))
+					return
+				seq.append(int(sv))
+			if seq.is_empty():
+				_set_status(UiText.t("数列为空——未生成"))
+				return
+			spec = {"seq": seq, "from": int(cal_gen_seq_from_spin.value)}
+		2:
+			var x := int(cal_gen_leap_x_spin.value)
+			var y := int(cal_gen_leap_y_spin.value)
+			if y == x + 1:
+				spec = {"expr": "%d + int((posmod(y, 4) == 0 and posmod(y, 100) != 0) or posmod(y, 400) == 0)" % x}
+			else:
+				spec = {"expr": "%d if (posmod(y, 4) == 0 and posmod(y, 100) != 0) or posmod(y, 400) == 0 else %d" % [y, x]}
+		3:
+			var cy := int(cal_gen_cyc_y_spin.value)
+			var cf := int(cal_gen_cyc_from_spin.value)
+			var cn := int(cal_gen_cyc_n_spin.value)
+			var cx := int(cal_gen_cyc_x_spin.value)
+			spec = {"expr": "%d if posmod(y - %d, %d) == 0 else %d" % [cy, cf, cn, cx]}
+		4:
+			var ex := cal_gen_expr_edit.text.strip_edges()
+			if ex.is_empty():
+				_set_status(UiText.t("表达式为空——未生成"))
+				return
+			spec = {"expr": ex}
+	var rules: Dictionary = _cal_entry().get("rules", {})
+	for m in rules.get("months", []):
+		if str(m.get("id", "")) == target:
+			m["days"] = spec
+	for ins in rules.get("inserts", []):
+		if str(ins.get("id", "")) == target:
+			ins["days"] = spec
+	_rebuild_cal_month_rows()
+	_rebuild_cal_insert_rows()
+	_update_cal_validity()
+	_refresh_cal_gen()
+	_set_status(UiText.f("已为「%s」生成天数规则", [target]))
 
 
 func _on_cal_insert_add() -> void:
@@ -2261,6 +2504,23 @@ func _save_world_tab() -> void:
 	if current_world_id.is_empty():
 		_set_status(UiText.t("没有可保存的世界"))
 		return
+	# 兜底（批D 批复）：历法规则非法（含锚日落在该历法不存在，如 14 月 35 日）→ 拒绝保存本页，
+	# 其余页面不受影响；后续推广至所有参数输入
+	for bd in current_world.get("base_dates", []):
+		var rid := str(bd.get("id", ""))
+		if typeof(bd.get("rules", null)) == TYPE_DICTIONARY:
+			if CalendarRules.normalize(bd["rules"]).is_empty():
+				_set_status(UiText.f("历法「%s」规则非法（锚日超出月长/月表/from/表达式错误）——本页拒绝保存，其余内容不受影响", [rid]))
+				return
+	var cb := str(current_world.get("climate_base", ""))
+	if not cb.is_empty():
+		var cb_ok := false
+		for bd in current_world.get("base_dates", []):
+			if str(bd.get("id", "")) == cb:
+				cb_ok = true
+		if not cb_ok:
+			_set_status(UiText.f("climate_base 指向不存在的历法「%s」——本页拒绝保存", [cb]))
+			return
 	var wid := current_world_id
 	if not _save_key("world:" + wid):
 		return
