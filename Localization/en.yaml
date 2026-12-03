@@ -567,3 +567,5 @@ ui:
   读取失败：%s: Read failed: %s
   未在该 SVG 里找到路线（需要 path 元素带 d 属性）: No routes found in this SVG (path elements with a d attribute are required)
   已导入 %d 条路线（记得保存当前页）: Imported %d routes (remember to save the page)
+  ⚠ 启动未完成（页签显示原始名、部分下拉为空）——查日志里此行上方的 SCRIPT ERROR 定位出错的数据文件: ⚠ Startup incomplete (tabs show raw names, some dropdowns empty) - check the SCRIPT ERROR above this line in the log to locate the broken data file
+  形状动态随机（km/时；每小时一帧随机向量，顶点最远距离=路线偏差 w）: Shape dynamic randomness (km/h; one random vector per hour-frame, vertex max distance = route deviation w)

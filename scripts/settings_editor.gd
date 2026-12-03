@@ -291,6 +291,7 @@ var _ffw_import_dialog: FileDialog   # 导入 .ffw 内容包（拷进 data/ffmod
 @onready var phen_sus_lvl_spin: SpinBox = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins/PhenSusLvlSpin
 @onready var phen_release_spin: SpinBox = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins/PhenReleaseSpin
 @onready var route_info_label: Label = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RouteInfoSection/RouteInfoLabel
+@onready var phen_shape_rand_spin: SpinBox = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/ShapeRandRow/PhenShapeRandSpin
 @onready var ffv_import_btn: Button = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RouteInfoSection/RouteBtnRow/FfvImportBtn
 @onready var ffv_export_btn: Button = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RouteInfoSection/RouteBtnRow/FfvExportBtn
 @onready var clim_city_pick: OptionButton = $Root/Column/Tabs/ClimTab/ClimTop/ClimCityPick
@@ -389,6 +390,7 @@ func _ready() -> void:
 	_build_dialogs()
 	_connect_signals()
 	_set_tab_titles()
+	_startup_audit()
 	# 上次没保存的草稿：把对应的文档切到前台（数据已在暂存区）
 	for key in recovered:
 		match _kind(str(key)):
@@ -546,6 +548,7 @@ func _connect_signals() -> void:
 	map_route_add_btn.pressed.connect(_on_map_route_add)
 	map_route_del_btn.pressed.connect(_on_map_route_del)
 	map_save_layer_btn.pressed.connect(_on_map_save_layers)
+	phen_shape_rand_spin.value_changed.connect(func(v: float) -> void: _phen_set("shape_rand_km", v))
 	ffv_import_btn.pressed.connect(_on_ffv_import_pick)
 	ffv_export_btn.pressed.connect(_on_ffv_export_pick)
 	clim_city_pick.item_selected.connect(_on_clim_city_picked)
@@ -610,6 +613,25 @@ func _set_tab_titles() -> void:
 	tabs.set_tab_title(7, UiText.t("地图"))
 	tabs.set_tab_title(8, UiText.t("本地化"))
 	tabs.set_tab_title(9, UiText.t("气候"))
+
+
+## 启动自检（批N 批复「这种问题我不想再遇到」）：页签显示原始节点名 / 关键下拉空 =
+## 启动序列在中途出过错——把诊断写进日志与状态栏，而不是无声烂掉。
+func _startup_audit() -> void:
+	var unnamed := PackedStringArray()
+	for i in tabs.get_tab_count():
+		var child := tabs.get_child(i)
+		if tabs.get_tab_title(i) == str(child.name):
+			unnamed.append(str(child.name))
+	if not unnamed.is_empty():
+		push_error("编辑器启动未完成：页签未命名 %s —— _ready 在 _set_tab_titles 之前出错"
+				% [", ".join(unnamed)])
+		_set_status(UiText.t("⚠ 启动未完成（页签显示原始名、部分下拉为空）——查日志里此行上方的 SCRIPT ERROR 定位出错的数据文件"))
+	for pair in [[world_pick, "world_pick"], [city_pick, "city_pick"], [map_world_pick, "map_world_pick"],
+			[phen_world_pick, "phen_world_pick"], [loc_lang_pick, "loc_lang_pick"]]:
+		var pk: OptionButton = pair[0]
+		if not pk.disabled and pk.item_count == 0:
+			push_error("启动自检：%s 为空（应有可选项）" % str(pair[1]))
 
 
 func _build_dialogs() -> void:
@@ -849,6 +871,11 @@ func _draft_file(key: String) -> String:
 	return draft_dir().path_join(key.md5_text() + ".json")
 
 
+## 草稿架构戳：文档结构变更的批次必须递增——启动恢复时戳不匹配的草稿直接弃用，
+## 旧架构草稿绝不会被新代码处理（m4.19 前的 base_dates/旧 life 草稿曾让启动链崩掉）。
+const DRAFT_SCHEMA := 20261203
+
+
 func _write_draft(key: String, data: Dictionary) -> void:
 	var text := JSON.stringify(data)
 	var h := hash(text)
@@ -858,7 +885,8 @@ func _write_draft(key: String, data: Dictionary) -> void:
 	var f := FileAccess.open(_draft_file(key), FileAccess.WRITE)
 	if f == null:
 		return
-	f.store_string(JSON.stringify({"key": key, "time": Time.get_unix_time_from_system(), "data": data}, "\t") + "\n")
+	f.store_string(JSON.stringify({"key": key, "schema": DRAFT_SCHEMA,
+			"time": Time.get_unix_time_from_system(), "data": data}, "\t") + "\n")
 	_draft_hash[key] = h
 
 
@@ -902,6 +930,9 @@ func _load_recovery() -> Array:
 		var f := FileAccess.open(_draft_file(str(key)), FileAccess.READ)
 		var parsed = JSON.parse_string(f.get_as_text()) if f != null else null
 		var data = parsed.get("data") if typeof(parsed) == TYPE_DICTIONARY else null
+		if typeof(parsed) == TYPE_DICTIONARY and int(parsed.get("schema", 0)) != DRAFT_SCHEMA:
+			_remove_draft(str(key))  # 旧架构草稿：直接弃用（架构迁移后的残留绝不能进新代码）
+			continue
 		if typeof(data) != TYPE_DICTIONARY or not _doc_exists(str(key)):
 			_remove_draft(str(key))  # 残缺的草稿，或文档已不存在（城市 CSV / 世界文件被删）
 			continue
@@ -2851,6 +2882,8 @@ func _rebuild_loc_rows() -> void:
 	_clear_children(loc_rows)
 	var hidden := 0
 	for group in _loc_lang_data:
+		if typeof(_loc_lang_data[group]) != TYPE_DICTIONARY:
+			continue  # 手改 yaml 里组值不是映射：跳过（批N 启动容错）
 		if str(group) == UiText.GROUP:
 			hidden += (_loc_lang_data[group] as Dictionary).size()
 			continue  # ui 组在「系统本地化」窗口维护（批L 批复：本地化页只留命名组）
@@ -3071,6 +3104,8 @@ func _gf_list() -> Array:
 func _rebuild_gf_rows() -> void:
 	_clear_children(gf_rows)
 	for entry in _gf_list():
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue  # 损坏因子条目跳过（批N 启动容错）
 		var d: Dictionary = entry
 		gf_rows.add_child(_make_gf_row(d, func() -> void:
 			(gfac_data["factors"] as Array).erase(d)
@@ -3582,7 +3617,8 @@ func _phen_list() -> Array:
 func _current_phen() -> Dictionary:
 	var arr := _phen_list()
 	if phen_index >= 0 and phen_index < arr.size():
-		return arr[phen_index]
+		var e: Variant = arr[phen_index]
+		return e if typeof(e) == TYPE_DICTIONARY else {}  # 损坏条目=空现象（批N 启动容错）
 	return {}
 
 
@@ -3590,7 +3626,8 @@ func _refresh_phen_pick() -> void:
 	phen_pick.clear()
 	var arr := _phen_list()
 	for i in arr.size():
-		var eid := str(arr[i].get("id", ""))
+		var ev: Dictionary = arr[i] if typeof(arr[i]) == TYPE_DICTIONARY else {}
+		var eid := str(ev.get("id", ""))
 		var disp := _loc_value("phenomena", eid)
 		var shown := eid if not eid.is_empty() else UiText.t("（未命名）")
 		phen_pick.add_item(UiText.f(FMT_ID_NAME, [shown, disp]) if not disp.is_empty() else shown, 0)
@@ -3618,7 +3655,7 @@ func _on_phen_picked(index: int) -> void:
 func _select_phen_entry() -> void:
 	var e := _current_phen()
 	var enabled := not e.is_empty()
-	for c in [phen_name_edit, phen_scale_spin, phen_speed_spin, phen_shape_type_pick,
+	for c in [phen_name_edit, phen_shape_rand_spin, phen_scale_spin, phen_speed_spin, phen_shape_type_pick,
 			phen_axis_a_spin, phen_axis_b_spin, phen_th_spin, phen_tl_spin, phen_rb_spin,
 			phen_cd_spin, phen_dur_min_spin, phen_dur_max_spin, phen_lat_min_spin,
 			phen_lat_max_spin, phen_where_pick, phen_season_a_spin, phen_season_b_spin,
@@ -3637,6 +3674,7 @@ func _select_phen_entry() -> void:
 	_form_syncing = true
 	var _gf := gfac_data
 	_form_syncing = was
+	phen_shape_rand_spin.value = float(e.get("shape_rand_km", 0.0))
 	phen_scale_spin.value = float(e.get("scale_km", 1000.0))
 	phen_speed_spin.value = float(e.get("speed_kmh", 10.0))
 	var shape: Dictionary = e.get("shape", {})
@@ -3761,6 +3799,8 @@ func _normalize_phen_doc(data: Dictionary) -> void:
 	if typeof(data.get("phenomena")) != TYPE_ARRAY:
 		return
 	for e in data["phenomena"]:
+		if typeof(e) != TYPE_DICTIONARY:
+			continue  # 手改/旧草稿里的损坏条目：跳过，不崩启动（批N 启动容错）
 		var phen: Dictionary = e
 		if typeof(phen.get("life")) == TYPE_DICTIONARY:
 			phen["life"] = WeatherEngine.life_norm(phen["life"])
@@ -3854,6 +3894,8 @@ func _normalize_gfac_doc(data: Dictionary) -> void:
 	if typeof(data.get("factors")) != TYPE_ARRAY:
 		return
 	for e in data["factors"]:
+		if typeof(e) != TYPE_DICTIONARY:
+			continue  # 损坏条目跳过（批N 启动容错）
 		var f: Dictionary = e
 		f["targets"] = _gfac_targets_norm(f)
 
@@ -3987,7 +4029,11 @@ func _rebuild_rel_rows() -> void:
 	if e.is_empty():
 		return
 	var arr: Array = e.get("relations", [])
+	if typeof(e.get("relations")) != TYPE_ARRAY:
+		arr = []
 	for entry in arr:
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue  # 损坏条目跳过（批N 启动容错）
 		var d: Dictionary = entry
 		rel_rows.add_child(_make_rel_row(d, func() -> void:
 			(e["relations"] as Array).erase(d)
@@ -4725,7 +4771,8 @@ func _ed_map_phen_ok() -> bool:
 func _map_phen_entry() -> Dictionary:
 	var arr := _phen_list()
 	if _map_mphen >= 0 and _map_mphen < arr.size():
-		return arr[_map_mphen]
+		var e: Variant = arr[_map_mphen]
+		return e if typeof(e) == TYPE_DICTIONARY else {}
 	return {}
 
 
@@ -4738,14 +4785,16 @@ func _map_sel_routes() -> Array:
 func _map_sel_route_dict() -> Dictionary:
 	var routes := _map_sel_routes()
 	if _map_mroute >= 0 and _map_mroute < routes.size():
-		return routes[_map_mroute]
+		var r: Variant = routes[_map_mroute]
+		return r if typeof(r) == TYPE_DICTIONARY else {}
 	return {}
 
 
 func _map_sel_factor() -> Dictionary:
 	var arr := _gf_list()
 	if _map_mfac >= 0 and _map_mfac < arr.size():
-		return arr[_map_mfac]
+		var f: Variant = arr[_map_mfac]
+		return f if typeof(f) == TYPE_DICTIONARY else {}
 	return {}
 
 
@@ -4770,11 +4819,13 @@ func _ll_px(lat: float, long: float, rect: Rect2, cfg: Dictionary) -> Vector2:
 func _draw_phen_layer(rect: Rect2, cfg: Dictionary, font: Font) -> void:
 	var arr := _phen_list()
 	for pi in arr.size():
-		var e: Dictionary = arr[pi]
+		var e: Dictionary = arr[pi] if typeof(arr[pi]) == TYPE_DICTIONARY else {}
 		var routes := _routes_of(e)
 		var col: Color = MAP_ROUTE_COLS[pi % MAP_ROUTE_COLS.size()]
 		var selected_phen := pi == _map_mphen
 		for ri in routes.size():
+			if typeof(routes[ri]) != TYPE_DICTIONARY:
+				continue  # 损坏路线条目跳过（批N 启动容错）
 			var route: Dictionary = routes[ri]
 			var verts: PackedVector2Array = WeatherEngine._parse_route_verts(str(route.get("d", "")))["verts"]
 			if verts.is_empty():
@@ -4958,7 +5009,8 @@ func _refresh_map_layers() -> void:
 	if ok:
 		var arr := _phen_list()
 		for i2 in arr.size():
-			var eid := str(arr[i2].get("id", ""))
+			var ev2: Dictionary = arr[i2] if typeof(arr[i2]) == TYPE_DICTIONARY else {}
+			var eid := str(ev2.get("id", ""))
 			map_phen_pick.add_item(eid if not eid.is_empty() else UiText.t("（未命名）"), 0)
 			map_phen_pick.set_item_metadata(i2, i2)
 		if arr.is_empty():
@@ -4974,7 +5026,10 @@ func _refresh_map_layers() -> void:
 	map_route_pick.clear()
 	var routes := _map_sel_routes()
 	for ri in routes.size():
-		var r: Dictionary = routes[ri]
+		var rv: Variant = routes[ri]
+		if typeof(rv) != TYPE_DICTIONARY:
+			continue
+		var r: Dictionary = rv
 		var ann: Array = r.get("ann", []) if typeof(r.get("ann")) == TYPE_ARRAY else []
 		var tot := 0.0
 		for k in ann.size() - 1:
@@ -4993,7 +5048,8 @@ func _refresh_map_layers() -> void:
 	map_fac_pick.clear()
 	var fs := _gf_list()
 	for fi in fs.size():
-		map_fac_pick.add_item("%s·%s" % [str(fs[fi].get("id", "")), str(fs[fi].get("kind", ""))], 0)
+		var fv: Dictionary = fs[fi] if typeof(fs[fi]) == TYPE_DICTIONARY else {}
+		map_fac_pick.add_item("%s·%s" % [str(fv.get("id", "")), str(fv.get("kind", ""))], 0)
 		map_fac_pick.set_item_metadata(fi, fi)
 	if fs.is_empty():
 		map_fac_pick.add_item(UiText.t("（无地理因子——到「现象」页添加）"), 0)

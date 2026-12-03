@@ -1412,6 +1412,10 @@ raint,1,2,3,4
 			"未声明现象 = 全背景 / 倍乘 1.0（向后兼容）")
 
 
+func dict_duplicate(x: Dictionary) -> Dictionary:
+	return x.duplicate(true)
+
+
 ## 31. 气候现象 M2：ADSR 纯函数形状 / 覆盖增温 / 门限位移 / 确定性（直接注入 frame）。
 func _run_phen_m2_section() -> void:
 	# ADSR 纯函数（批M：命中城市后的强度包络；A/D/R 整数小时、S=0..256、延音=寿命余量）
@@ -1524,6 +1528,64 @@ humidity,60,60,60,60
 	_check(back0.size() == 1 and (back0[0]["ann"] as Array).is_empty()
 			and absf(float(back0[0]["weight"]) - 1.0) < 0.001,
 			"无 ffv 标注的 SVG 也可导入（ann 留空 → 速度推导）")
+	# —— 形状动态随机（批O）：每小时一帧随机游走，阻力 (1−d/D)、越界强制拉回 ——
+	var phen_w := [dict_duplicate(phen[0])]
+	phen_w[0]["shape_rand_km"] = 50.0
+	var routes_w := [{"d": "M 0.25,0.5 L 0.75,0.5", "weight": 1.0,
+			"ann": [{"dur": 24, "w": 100}, {"dur": 0, "w": 100}]}]
+	phen_w[0]["routes"] = routes_w
+	var eng_w := WeatherEngine.new(cd, "pw2w", world, {"lati": 2.0, "long": 20.0},
+			{"part": rules4, "anchor_rules": rules4, "phenomena": phen_w, "match_ok": true})
+	var eng_w2 := WeatherEngine.new(cd, "pw2w", world, {"lati": 2.0, "long": 20.0},
+			{"part": rules4, "anchor_rules": rules4, "phenomena": phen_w, "match_ok": true})
+	var iws: Array = eng_w._instances_for(3, phen_w[0], 0)
+	var maxd := 0.0
+	var moved := false
+	for iw in iws:
+		eng_w._apply_factors(3, [iw])
+		for wframe in iw["hourly"]:
+			for o in wframe["walk"]:
+				maxd = maxf(maxd, (o as Vector2).length())
+				moved = moved or (o as Vector2).length() > 0.5
+	_check(moved, "形状动态随机：游走确实发生（有非零位移帧）")
+	_check(maxd <= 100.0 + 0.001,
+			"游走有界：全部帧全部顶点 ≤ ffv:dev 最远距离 100 km（实测 %.1f）" % maxd)
+	var iws2: Array = eng_w2._instances_for(3, phen_w[0], 0)
+	for k in iws2.size():
+		eng_w2._apply_factors(3, [iws2[k]])
+		eng_w._apply_factors(3, [iws[k]])
+	var same := true
+	for k in mini(iws.size(), iws2.size()):
+		var a: Array = iws[k]["hourly"]
+		var b: Array = iws2[k]["hourly"]
+		if a.size() != b.size():
+			same = false
+			break
+		for f2i in a.size():
+			var wa: Array = a[f2i]["walk"]
+			var wb: Array = b[f2i]["walk"]
+			if wa.size() != wb.size():
+				same = false
+				break
+			for vi in wa.size():
+				if not ((wa[vi] as Vector2).is_equal_approx(wb[vi])):
+					same = false
+					break
+	_check(same, "游走逐帧确定性（同种子两次积分一致）")
+	var phen_z := [dict_duplicate(phen[0])]
+	phen_z[0]["shape_rand_km"] = 0.0
+	phen_z[0]["routes"] = routes_w
+	var eng_z := WeatherEngine.new(cd, "pw2w", world, {"lati": 2.0, "long": 20.0},
+			{"part": rules4, "anchor_rules": rules4, "phenomena": phen_z, "match_ok": true})
+	var izs: Array = eng_z._instances_for(3, phen_z[0], 0)
+	var all_zero := true
+	for iz in izs:
+		eng_z._apply_factors(3, [iz])
+		for wframe in iz["hourly"]:
+			for o in wframe["walk"]:
+				if (o as Vector2).length() > 0.0:
+					all_zero = false
+	_check(all_zero, "强度 0 = 游走关闭（全零位移，向后兼容）")
 
 
 ## 32. 气候现象 M3：渐近补偿——补偿开 → 多年系综回归气候表；补偿关 → 现象推高均值。

@@ -221,6 +221,8 @@ static func _scan_scene(text: String, fname: String, out: Dictionary) -> void:
 	var lines := text.split("\n")
 	for ln in lines.size():
 		var line: String = lines[ln]
+		if line.ends_with("\r"):
+			line = line.left(line.length() - 1)  # Windows 检出（autocrlf）= CRLF 行尾
 		if line.begins_with(";"):
 			continue
 		for prop in PROPS:

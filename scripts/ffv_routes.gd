@@ -6,7 +6,8 @@ extends RefCounted
 ##   d          SVG path（地图窗归一化坐标 0..1；M/L/C/Z）
 ##   ffv:weight 多路径加权标号的权重
 ##   ffv:durs   逐顶点「到下一点」的小时数（空格分隔；末顶点占位 0，不消费）
-##   ffv:devs   逐顶点实体随机偏差 km（空格分隔；批M 折中关键帧的 w）
+##   ffv:devs   逐顶点「离原始点的最远距离」km（空格分隔；批O：逐时随机游走的半径上限，
+##              越远阻力越大、越界强制拉回；0=该点不动）
 ## 无 ffv 标注的 SVG 也可导入（ann 留空 → 引擎按 speed_kmh 等速推导）。
 ## 引擎正典存储仍是 phenomena.json 的 routes[]（{d, weight, ann:[{dur,w}]}）；.svg 是
 ## 交换/资产形态（可进内容包、可被任意矢量软件预览）。

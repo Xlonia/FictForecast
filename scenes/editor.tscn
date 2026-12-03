@@ -1195,6 +1195,21 @@ min_value = 1.0
 max_value = 20000.0
 value = 400.0
 
+[node name="ShapeRandRow" type="HBoxContainer" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="ShapeRandKey" type="Label" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/ShapeRandRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "形状动态随机（km/时；每小时一帧随机向量，顶点最远距离=路线偏差 w）"
+
+[node name="PhenShapeRandSpin" type="SpinBox" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/ShapeRandRow"]
+custom_minimum_size = Vector2(110, 0)
+layout_mode = 2
+max_value = 5000.0
+value = 0.0
+
 [node name="TempRulesRow" type="HBoxContainer" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm"]
 layout_mode = 2
 theme_override_constants/separation = 10
