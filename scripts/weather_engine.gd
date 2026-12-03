@@ -93,25 +93,47 @@ func _col(entry: Dictionary) -> int:
 	return part_col(str(entry.id), int(entry.mi))
 
 
-## ADSR 包络纯函数（现象实现案 §六-2；AdsrEnvelope 组件同源实现）：
-## t=出生后已过天数；分段 A 0→1 / D 1→S / 延音 S / R S→0（分段线性，v1）。
-static func adsr_value(t: float, life_days: float, a: float, d: float,
-		s_lvl: float, s_days: float, r: float) -> float:
-	var sus_start := maxf(0.1, a)
-	var dec_end := sus_start + maxf(0.1, d)
-	var rel_start := maxf(dec_end + maxf(0.1, s_days), life_days - maxf(0.1, r))
-	if t <= 0.0:
+## ADSR 包络纯函数（批M 批复修正）：**命中城市后**对该城施加的气候变化强度包络——
+## t = 该城被命中后已过的小时数（不是现象出生后；与运动速度完全无关）。
+## A/D/R = 整数小时；S = 0..256 整数、S/256 = 延音段相对最大力度的倍乘；
+## 延音段 = 寿命余量（A+D 起、至 life−R；寿命短则释放并入衰减）。分段线性（v1）。
+## AdsrEnvelope 组件同源（组件直接委托本函数）。
+static func adsr_value(t_h: float, life_h: float, a_h: float, d_h: float,
+		s_lvl: float, r_h: float) -> float:
+	var a := maxf(0.0, a_h)
+	var dec_end := a + maxf(0.0, d_h)
+	var rel_start := maxf(dec_end, life_h - maxf(0.0, r_h))
+	if t_h <= 0.0:
 		return 0.0
-	if t < sus_start:
-		return clampf(t / sus_start, 0.0, 1.0)
-	if t < dec_end:
-		return lerpf(1.0, clampf(s_lvl, 0.0, 1.0), clampf((t - sus_start) / maxf(0.01, d), 0.0, 1.0))
-	if t < rel_start:
+	if t_h < a:
+		return clampf(t_h / maxf(0.01, a), 0.0, 1.0)
+	if t_h < dec_end:
+		return lerpf(1.0, clampf(s_lvl, 0.0, 1.0), clampf((t_h - a) / maxf(0.01, d_h), 0.0, 1.0))
+	if t_h < rel_start:
 		return clampf(s_lvl, 0.0, 1.0)
-	if t < maxf(life_days, rel_start + 0.01):
+	if t_h < maxf(life_h, rel_start + 0.01):
 		return lerpf(clampf(s_lvl, 0.0, 1.0), 0.0,
-				clampf((t - rel_start) / maxf(0.01, r), 0.0, 1.0))
+				clampf((t_h - rel_start) / maxf(0.01, r_h), 0.0, 1.0))
 	return 0.0
+
+
+## life 字段整备（批M：A/D/R 整数小时、S 整数 0..256；旧「天+小数」字段自动迁移）。
+## 延音时长不再是字段——延音 = 寿命余量（sustain_days 弃用删除）。
+static func life_norm(life: Dictionary) -> Dictionary:
+	var out: Dictionary = life.duplicate()
+	if out.has("sustain_level") or out.has("sustain_days"):
+		out["attack"] = int(round(float(out.get("attack", 0.5)) * 24.0))
+		out["decay"] = int(round(float(out.get("decay", 1.0)) * 24.0))
+		out["sustain"] = int(round(clampf(float(out.get("sustain_level", 0.6)), 0.0, 1.0) * 256.0))
+		out["release"] = int(round(float(out.get("release", 2.0)) * 24.0))
+		out.erase("sustain_level")
+		out.erase("sustain_days")
+	else:
+		out["attack"] = int(round(float(out.get("attack", 12))))
+		out["decay"] = int(round(float(out.get("decay", 12))))
+		out["sustain"] = clampi(int(round(float(out.get("sustain", 154)))), 0, 256)
+		out["release"] = int(round(float(out.get("release", 24))))
+	return out
 
 
 ## 主界面月面板/逐日路由用的分区气候列。
@@ -170,19 +192,20 @@ func _instances_for(year: int, phen: Dictionary, pidx: int) -> Array:
 	var dur: Array = phen.get("duration_hours", [48.0, 96.0])
 	var dmin := float(dur[0]) if dur.size() > 0 else 48.0
 	var dmax := float(dur[1]) if dur.size() > 1 else 96.0
-	# 路线 v2（批复：纯空间贝塞尔+固定速度+多路径加权标号；关键帧 t 弃用按弧长参数化）
+	# 路线 v3（批M 折中关键帧：逐点 dur=到下一点小时数、w=实体随机偏差 km；多路径加权标号；
+	# 旧 speed_kmh 只作 ann 缺失时的等速推导基准；旧 path_keyframes 迁移成单条路线）
+	var spd0 := clampf(float(phen.get("speed_kmh", 10.0)), 0.0, 3000.0)
 	var routes: Array = []
 	for r in phen.get("routes", []):
 		if typeof(r) == TYPE_DICTIONARY:
-			routes.append({"pts": _parse_path_pts(str(r.get("d", "")))["pts"],
-					"weight": maxf(0.0, float(r.get("weight", 1.0)))})
+			routes.append(_norm_route(r, spd0))
 	if routes.is_empty():
 		var kf_src: Array = phen.get("path_keyframes", [])
 		if kf_src.size() >= 2:
-			var pts0 := PackedVector2Array()
+			var parts := PackedStringArray()
 			for kff in kf_src:
-				pts0.append(Vector2(float(kff.get("x", 0.0)), float(kff.get("y", 0.0))))
-			routes.append({"pts": pts0, "weight": 1.0})
+				parts.append("%.4f,%.4f" % [float(kff.get("x", 0.0)), float(kff.get("y", 0.0))])
+			routes.append(_norm_route({"d": "M " + " L ".join(parts), "weight": 1.0}, spd0))
 	var guard := 0
 	for d in range(1, 400):
 		guard += 1
@@ -201,15 +224,27 @@ func _instances_for(year: int, phen: Dictionary, pidx: int) -> Array:
 		var lat := rng.randf_range(
 				float(origin.get("lat_min", -30.0)), float(origin.get("lat_max", 30.0)))
 		var route := _pick_route(routes, rng)
-		var spawn_pos := _route_pos(route, 0.0)
-		var lat0: float = spawn_pos.lat
-		var lon0: float = spawn_pos.long
-		if (route.get("pts", PackedVector2Array()) as PackedVector2Array).is_empty():
+		# 实体实际路径（批M）：逐顶点随机偏差——方向均匀、幅值 = w×U(0,1)；固定不随日抖动。
+		# 独立随机源：出生抽样序列保持与旧引擎位级一致。
+		var rng_p := RandomNumberGenerator.new()
+		rng_p.seed = hash("%s|%d|path" % [world_id, birth])
+		var rverts: PackedVector2Array = route.get("verts", PackedVector2Array())
+		var rws: PackedFloat64Array = route.get("ws", PackedFloat64Array())
+		var offs: Array = []
+		for k in rverts.size():
+			var wv := float(rws[k]) if k < rws.size() else 0.0
+			var mag := wv * rng_p.randf()
+			var ang := rng_p.randf() * TAU
+			offs.append(Vector2(cos(ang) * mag, sin(ang) * mag))
+		var start := _route_pos_time(route, 0.0, offs)
+		var lat0: float = float(start.lat)
+		var lon0: float = float(start.long)
+		if rverts.is_empty():
 			lat0 = lat  # 无路线：出生纬度区间
 			lon0 = _spawn_long(rng)
 		var inst := {
 			"phen": phen, "birth": birth, "life": life_days, "route": route,
-			"travel": 0.0,
+			"offs": offs,
 			"lat0": lat0, "lon0": lon0,
 			"seed": hash("%s|%d|%s" % [world_id, birth, str(phen.get("id", pidx))]),
 		}
@@ -262,61 +297,107 @@ func _norm_to_ll(x: float, y: float) -> Vector2:
 	return Vector2(x * lon_span + lon_c - lon_span * 0.5, lat_top - y * (lat_top - lat_bot))
 
 
-## 路线总弧长（km，经地图窗换算）。
-func _route_len_km(route: Dictionary) -> float:
-	var pts: PackedVector2Array = route.get("pts", PackedVector2Array())
-	var total := 0.0
-	for k in range(1, pts.size()):
-		var a: Vector2 = _norm_to_ll(pts[k - 1].x, pts[k - 1].y)
-		var b: Vector2 = _norm_to_ll(pts[k].x, pts[k].y)
-		total += a.distance_to(b) * 111.32
-	return total
+## 路线整备（批M 折中关键帧）：顶点 + 分段几何（km 累计）+ 每顶点标注
+## {dur: 到下一点的小时数, w: 实体实际路径在该点的随机偏差权重（km）}。
+## 旧数据无 ann 时：dur 由 speed_kmh 弧长推导、w=0（等速迁移，批复折中案）。
+func _norm_route(entry: Dictionary, fallback_speed_kmh: float) -> Dictionary:
+	var parsed: Dictionary = _parse_route_verts(str(entry.get("d", "")))
+	var verts: PackedVector2Array = parsed["verts"]
+	var seg_geo: Array = []
+	for seg_v in parsed["segs"]:
+		var pts: PackedVector2Array = seg_v
+		var cum := PackedFloat64Array([0.0])
+		var total := 0.0
+		for k in range(1, pts.size()):
+			var a := _norm_to_ll(pts[k - 1].x, pts[k - 1].y)
+			var b := _norm_to_ll(pts[k].x, pts[k].y)
+			total += a.distance_to(b) * 111.32
+			cum.append(total)
+		seg_geo.append({"pts": pts, "cum": cum, "len": total})
+	var ann_src: Array = entry.get("ann", [])
+	var durs := PackedFloat64Array()
+	var ws := PackedFloat64Array()
+	var spd := maxf(0.5, fallback_speed_kmh)
+	for k in verts.size():
+		var dur := 0.0
+		var w := 0.0
+		if k < ann_src.size() and typeof(ann_src[k]) == TYPE_DICTIONARY:
+			dur = maxf(0.0, float(ann_src[k].get("dur", 0.0)))
+			w = maxf(0.0, float(ann_src[k].get("w", 0.0)))
+		elif k < seg_geo.size() and float(seg_geo[k]["len"]) > 0.0:
+			dur = float(seg_geo[k]["len"]) / spd
+		durs.append(dur)
+		ws.append(w)
+	var total_h := 0.0
+	for k in durs.size() - 1:
+		total_h += durs[k]
+	return {"verts": verts, "segs": seg_geo, "durs": durs, "ws": ws,
+			"weight": maxf(0.0, float(entry.get("weight", 1.0))), "total_h": total_h}
 
 
-## 沿线按弧长取点（km）；返回 {lat, long, heading}。
-func _route_pos(route: Dictionary, travel_km: float) -> Dictionary:
-	var pts: PackedVector2Array = route.get("pts", PackedVector2Array())
-	if pts.is_empty():
+static func _off_at(offs: Array, k: int) -> Vector2:
+	if k < 0 or k >= offs.size():
+		return Vector2.ZERO
+	return offs[k]
+
+
+## 归一化点 + 偏差（km）→ 经纬度。偏差：南北 110.57 km/度，东西按纬度圈换算。
+func _vertex_ll(np: Vector2, off: Vector2) -> Dictionary:
+	var ll := _norm_to_ll(np.x, np.y)
+	if off != Vector2.ZERO:
+		ll.y += off.y / 110.57
+		ll.x += off.x / (111.32 * cos(deg_to_rad(clampf(ll.y, -89.0, 89.0))))
+	return {"lat": ll.y, "long": ll.x, "heading": 0.0}
+
+
+## 按「路径时长」取点（批M）：pt_h = 已走过的路径小时数；offs = 逐顶点实体偏差（km），
+## 段内线性插值——每个实体的实际路径固定（种子=实例），不逐日抖动。
+func _route_pos_time(route: Dictionary, pt_h: float, offs: Array) -> Dictionary:
+	var verts: PackedVector2Array = route.get("verts", PackedVector2Array())
+	if verts.is_empty():
 		return {"lat": 0.0, "long": 0.0, "heading": 0.0}
-	var travel := maxf(0.0, travel_km)
-	for k in range(1, pts.size()):
-		var a: Vector2 = _norm_to_ll(pts[k - 1].x, pts[k - 1].y)
-		var b: Vector2 = _norm_to_ll(pts[k].x, pts[k].y)
-		var seg := a.distance_to(b) * 111.32
-		if travel <= seg:
-			var f := travel / maxf(0.01, seg)
-			var p := a.lerp(b, f)
-			return {"lat": p.y, "long": p.x, "heading": rad_to_deg(a.angle_to_point(b))}
-		travel -= seg
-	var last := _norm_to_ll(pts[pts.size() - 1].x, pts[pts.size() - 1].y)
-	return {"lat": last.y, "long": last.x, "heading": 0.0}
+	var segs: Array = route.get("segs", [])
+	var durs: PackedFloat64Array = route.get("durs", PackedFloat64Array())
+	var t := maxf(0.0, pt_h)
+	if segs.is_empty() or t <= 0.0:
+		return _vertex_ll(verts[0], _off_at(offs, 0))
+	var acc := 0.0
+	for k in segs.size():
+		var dur := float(durs[k]) if k < durs.size() else 0.0
+		if dur <= 0.0:
+			continue  # 零时长段：瞬时通过（终点顶点）
+		if t < acc + dur:
+			var f := (t - acc) / dur
+			var seg: Dictionary = segs[k]
+			var target := float(seg["len"]) * f
+			var pts: PackedVector2Array = seg["pts"]
+			var cum: PackedFloat64Array = seg["cum"]
+			var np: Vector2 = pts[pts.size() - 1]
+			for j in range(1, pts.size()):
+				if target <= float(cum[j]):
+					var g := (target - float(cum[j - 1])) / maxf(0.0001, float(cum[j]) - float(cum[j - 1]))
+					np = pts[j - 1].lerp(pts[j], g)
+					break
+			return _vertex_ll(np, _off_at(offs, k).lerp(_off_at(offs, k + 1), f))
+		acc += dur
+	return _vertex_ll(verts[verts.size() - 1], _off_at(offs, verts.size() - 1))
 
 
-## 实例位置（已行进弧长 + 因子位移）。
-func _instance_pos(inst: Dictionary, t: float) -> Dictionary:
-	var route: Dictionary = inst.get("route", {"pts": PackedVector2Array(), "weight": 1.0})
-	if (route.get("pts", PackedVector2Array()) as PackedVector2Array).is_empty():
-		return {"lat": float(inst.get("lat0", 0.0)), "long": float(inst.get("lon0", 0.0)),
-				"heading": 0.0}
-	var pos := _route_pos(route, float(inst.get("travel", 0.0)))
-	if inst.has("pos_off"):
-		var off: Vector2 = inst["pos_off"]
-		pos.lat += off.y
-		pos.long += off.x
-	return pos
-
-
-## 实例第 di 天的位置（因子积分表驱动）。
+## 实例第 di 天的位置（积分表 pt=路径小时 + 因子位移度）。
 func _instance_pos_at(inst: Dictionary, di: int) -> Dictionary:
-	var route: Dictionary = inst.get("route", {"pts": PackedVector2Array(), "weight": 1.0})
+	var route: Dictionary = inst.get("route", {})
+	var rverts: PackedVector2Array = route.get("verts", PackedVector2Array())
 	var daily: Array = inst.get("daily", [])
-	var travel := 0.0
+	var pt := 0.0
 	var off := Vector2.ZERO
 	if daily.size() > 0:
 		var i := clampi(di, 0, daily.size() - 1)
-		travel = float(daily[i].travel)
+		pt = float(daily[i].pt)
 		off = daily[i].off
-	var pos := _route_pos(route, travel)
+	if rverts.is_empty():
+		return {"lat": float(inst.get("lat0", 0.0)), "long": float(inst.get("lon0", 0.0)),
+				"heading": 0.0}
+	var pos := _route_pos_time(route, pt, inst.get("offs", []))
 	pos.lat += off.y
 	pos.long += off.x
 	return pos
@@ -366,6 +447,52 @@ static func _parse_path_pts(d: String) -> Dictionary:
 	return {"pts": pts, "closed": closed}
 
 
+## 路线顶点解析（批M 折中关键帧）：M/L/C 的端点 = 顶点（C 控制点不入顶点列但保形采样）。
+## 返回 {verts: PackedVector2Array, segs: Array[PackedVector2Array]}——每段含两端点的采样折线。
+static func _parse_route_verts(d: String) -> Dictionary:
+	var verts := PackedVector2Array()
+	var segs: Array = []  # 每个顶点过渡一段（首点不入段）——segs.size() = verts.size() − 1
+	var cur := Vector2.ZERO
+	var started := false
+	var tokens := d.replace(",", " ").split(" ", false)
+	var i := 0
+	var cmd := ""
+	while i < tokens.size():
+		var tk := tokens[i]
+		if tk == "M" or tk == "L" or tk == "C" or tk == "Z":
+			cmd = tk
+			i += 1
+			continue
+		if cmd == "M" or cmd == "L":
+			if i + 1 < tokens.size():
+				cur = Vector2(tokens[i].to_float(), tokens[i + 1].to_float())
+				if started:
+					verts.append(cur)
+					segs.append(PackedVector2Array([verts[verts.size() - 2], cur]))
+				else:
+					verts.append(cur)  # 首点：只有顶点，没有段
+					started = true
+			i += 2
+		elif cmd == "C":
+			if i + 5 < tokens.size():
+				var p0 := cur
+				var p1 := Vector2(tokens[i].to_float(), tokens[i + 1].to_float())
+				var p2 := Vector2(tokens[i + 2].to_float(), tokens[i + 3].to_float())
+				var p3 := Vector2(tokens[i + 4].to_float(), tokens[i + 5].to_float())
+				verts.append(p3)
+				var seg := PackedVector2Array([p0])
+				for s in 8:
+					var u := (s + 1) / 8.0
+					var q := p0.lerp(p1, u).lerp(p1.lerp(p2, u), u)
+					cur = q.lerp(p2.lerp(p3, u), u)
+					seg.append(cur)
+				segs.append(seg)
+			i += 6
+		else:
+			i += 1
+	return {"verts": verts, "segs": segs}
+
+
 static func _pt_in_poly(pt: Vector2, pts: PackedVector2Array) -> bool:
 	if pts.size() < 3:
 		return false
@@ -393,6 +520,17 @@ static func _dist_to_polyline(pt: Vector2, pts: PackedVector2Array) -> float:
 	return best
 
 
+## 因子力度（批M 批复：targets = {现象id: 力度} 字典；缺该现象 = 0 = 无影响；
+## 引擎乘数 = degree × 逐实例随机）。旧 ids/groups 结构由编辑器迁移成字典。
+static func _factor_degree(targets: Dictionary, pid: String) -> float:
+	if not targets.has(pid):
+		return 0.0
+	var v: Variant = targets[pid]
+	if typeof(v) == TYPE_FLOAT or typeof(v) == TYPE_INT:
+		return float(v)
+	return 0.0
+
+
 ## 因子随机（批复：正态/线性、逐实例）。
 static func _factor_rand(rng: RandomNumberGenerator, mode: String, strength: float) -> float:
 	if mode == "linear":
@@ -400,12 +538,13 @@ static func _factor_rand(rng: RandomNumberGenerator, mode: String, strength: flo
 	return clampf(rng.randfn(1.0, maxf(0.01, strength)), 0.1, 3.0)
 
 
-## 因子结算（M4）：实例逐日积分——点缓冲改时间流速（拦截=冻结+就地收尾）、点拖拽加位移矢量、
-## 伸缩改覆盖半轴；修饰在日场中直接加维。全部逐实例随机（种子=实例×因子），确定性保持。
+## 实例逐日积分（批M 重写）：运动属于实例本体——无因子也要按路线时长行进；
+## 因子在其上调制：点缓冲乘时间流速（拦截=冻结+就地收尾）、点拖拽加位移矢量（度/天）、
+## 伸缩改覆盖半轴；修饰在日场中按 per-现象力度生效。全部逐实例随机，纯函数化——
+## 闩锁状态只在单次积分内部，重复调用（跨月缓存实例再积分）结果不变。
 func _apply_factors(year: int, insts: Array) -> void:
-	if factors.is_empty() or insts.is_empty():
+	if insts.is_empty():
 		return
-	var y_abs := _year_abs_start(year)
 	var parsed := {}
 	for f in factors:
 		var fid := str(f.get("id", ""))
@@ -417,14 +556,20 @@ func _apply_factors(year: int, insts: Array) -> void:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = hash("%s|%d|%s" % [world_id, int(inst["birth"]), "fac"])
 		var life_days := float(inst["life"])
-		var spd_km_day := clampf(float(inst["phen"].get("speed_kmh", 10.0)), 0.0, 3000.0) * 24.0
-		var route_len := _route_len_km(inst.get("route", {"pts": PackedVector2Array(), "weight": 1.0}))
-		var travel := 0.0
+		var route: Dictionary = inst.get("route", {})
+		var rverts: PackedVector2Array = route.get("verts", PackedVector2Array())
+		var offs: Array = inst.get("offs", [])
+		var pid := str(inst["phen"].get("id", ""))
 		var off := Vector2.ZERO
 		var scale_mul := 1.0
 		var dead_day := -1
 		var daily: Array = []
 		var day := 0
+		var pt_h := 0.0
+		var drag_latched := false
+		var drag_vec := Vector2.ZERO
+		var drag_until := -1
+		var sc_latched := false
 		while day < int(ceil(life_days)) + 1 and dead_day < 0:
 			var speed_mul := 1.0
 			var drag_add := Vector2.ZERO
@@ -432,32 +577,42 @@ func _apply_factors(year: int, insts: Array) -> void:
 				var fid := str(f.get("id", ""))
 				var kind := str(f.get("kind", ""))
 				var targets: Dictionary = f.get("targets", {})
-				var ids: Array = targets.get("ids", [])
-				var groups: Array = targets.get("groups", [])
-				var pid := str(inst["phen"].get("id", ""))
-				if (ids.has(pid) or groups.has(str(inst["phen"].get("group", "")))) == false:
+				if _factor_degree(targets, pid) <= 0.0:
 					continue
 				var power: Dictionary = f.get("power", {})
 				var rand_cfg: Dictionary = f.get("rand", {})
+				# 引擎乘数 = degree × 逐实例随机（批M 批复）
 				var fr := _factor_rand(rng, str(rand_cfg.get("mode", "normal")),
-						float(rand_cfg.get("strength", 0.3)))
+						float(rand_cfg.get("strength", 0.3))) * _factor_degree(targets, pid)
 				var sh: Dictionary = parsed.get(fid, {"pts": PackedVector2Array(), "closed": false})
 				var pts: PackedVector2Array = sh["pts"]
 				if pts.is_empty():
 					continue
-				# 因子形状=世界坐标（度）；实例当日中心 = 路线行进 + 已积位移
-				var pos := _instance_pos_at(inst, day)
-				if (inst.get("route", {"pts": PackedVector2Array()})["pts"] as PackedVector2Array).is_empty():
-					pos = _instance_pos_static(inst, off)
+				# 因子形状=世界坐标（度）；实例当日中心 = 路线行进（路径小时）+ 已积位移
+				var pos: Dictionary
+				if rverts.is_empty():
+					pos = {"lat": float(inst.get("lat0", 0.0)) + off.y,
+							"long": float(inst.get("lon0", 0.0)) + off.x}
+				else:
+					pos = _route_pos_time(route, pt_h, offs)
+					pos.lat += off.y
+					pos.long += off.x
 				var center := Vector2(float(pos.long), float(pos.lat))
 				var stroke := float(f.get("shape", {}).get("stroke_deg", 1.0))
 				var inside := _pt_in_poly(center, pts) if sh["closed"] \
 						else _dist_to_polyline(center, pts) <= maxf(0.01, stroke)
-				var latched_key := "latch_" + fid
+				var latched := false
 				var crossed := false
-				if not sh["closed"] and not bool(inst.get(latched_key, false)):
-					# 开放形状：日行进线段与折线相交即触发（前后两采样点连线）
-					var pos2 := _instance_pos_at(inst, day + 1)
+				if not sh["closed"] and not latched:
+					# 开放形状：日行进线段与折线相交即触发（当日 → 次日投影位置连线）
+					var pos2: Dictionary
+					if rverts.is_empty():
+						pos2 = {"lat": float(inst.get("lat0", 0.0)) + off.y,
+								"long": float(inst.get("lon0", 0.0)) + off.x}
+					else:
+						pos2 = _route_pos_time(route, pt_h + 24.0 * speed_mul, offs)
+						pos2.lat += off.y
+						pos2.long += off.x
 					var seg_a := center
 					var seg_b := Vector2(float(pos2.long), float(pos2.lat))
 					for k in range(1, pts.size()):
@@ -479,7 +634,7 @@ func _apply_factors(year: int, insts: Array) -> void:
 							if bool(power.get("intercept", false)) and speed_mul <= 0.02:
 								dead_day = day + 1
 						elif not sh["closed"] and (inside or crossed):
-							inst[latched_key] = true
+							latched = true
 							speed_mul *= float(power.get("speed_mul", 1.0)) * fr
 							if bool(power.get("intercept", false)) and speed_mul <= 0.02:
 								dead_day = day + 1
@@ -489,25 +644,25 @@ func _apply_factors(year: int, insts: Array) -> void:
 						var dv := Vector2(cos(deg_to_rad(dh)) * ds, sin(deg_to_rad(dh)) * ds)
 						if sh["closed"] and inside:
 							drag_add += dv
-						elif not sh["closed"] and (inside or crossed) and not bool(inst.get(latched_key, false)):
-							inst[latched_key] = true
-							inst["drag_vec"] = dv
-							inst["drag_until"] = day + int(power.get("drag_days", 3.0))
+						elif not sh["closed"] and (inside or crossed) and not drag_latched:
+							drag_latched = true
+							drag_vec = dv
+							drag_until = day + int(power.get("drag_days", 3.0))
 					"scale":
 						if (sh["closed"] and inside) or (not sh["closed"] and (inside or crossed)):
-							if not bool(inst.get(latched_key + "_sc", false)):
-								inst[latched_key + "_sc"] = true
-								inst["scale_mul"] = float(power.get("scale_mul", 1.0)) * fr
+							if not sc_latched:
+								sc_latched = true
+								scale_mul = float(power.get("scale_mul", 1.0)) * fr
 					"modify":
-						pass  # 修饰在日场（_phen_day_field）中对城市生效，不走实例
+						pass  # 修饰在日场（_phen_day_field）中按 per-现象力度生效，不走实例
 					_:
 						pass
-			# 拖拽闩锁期：叠加位移矢量
-			if inst.has("drag_vec") and day <= int(inst.get("drag_until", -1)):
-				drag_add += inst["drag_vec"]
+			# 拖拽闩锁期：叠加位移矢量（度/天）
+			if drag_latched and day <= drag_until:
+				drag_add += drag_vec
 			off += drag_add
-			travel = minf(travel + spd_km_day * speed_mul, route_len)
-			daily.append({"travel": travel, "off": off, "scale": scale_mul})
+			pt_h += 24.0 * speed_mul  # 路径时长推进（小时/天）；拦截=冻结+就地收尾
+			daily.append({"pt": pt_h, "off": off, "scale": scale_mul})
 			day += 1
 			if dead_day > 0 and day >= dead_day:
 				break
@@ -517,8 +672,9 @@ func _apply_factors(year: int, insts: Array) -> void:
 			inst["life"] = minf(life_days, float(dead_day) + 0.5)  # 拦截：就地快速衰减
 
 
-## 修饰因子的城市-日维度加成（M4）：静态形状覆盖城市即生效（世界坐标，不随实例运动）。
-func _phen_modify_field(year: int, col: int, days: int) -> Dictionary:
+## 修饰因子的城市-日维度加成（批M：per-现象力度字典——形状覆盖城市即对该现象全期生效；
+## 旧 targets 空字典 = 通配 1.0 兼容）。世界坐标静态形状，不随实例运动。
+func _phen_modify_field(year: int, col: int, days: int, pid: String) -> Dictionary:
 	var out := {"th": PackedFloat64Array(), "tl": PackedFloat64Array(), "cloud": PackedFloat64Array()}
 	for d in days:
 		out["th"].append(0.0)
@@ -532,6 +688,12 @@ func _phen_modify_field(year: int, col: int, days: int) -> Dictionary:
 	for f in factors:
 		if str(f.get("kind", "")) != "modify":
 			continue
+		var targets: Dictionary = f.get("targets", {})
+		var deg := _factor_degree(targets, pid)
+		if deg <= 0.0 and not targets.is_empty():
+			continue
+		if targets.is_empty():
+			deg = 1.0  # 旧数据未声明目标 = 全部现象（兼容 M4 行为）
 		var power: Dictionary = f.get("power", {})
 		var rand_cfg: Dictionary = f.get("rand", {})
 		var sh: Dictionary = _parse_path_pts(str(f.get("shape", {}).get("path", "")))
@@ -542,8 +704,9 @@ func _phen_modify_field(year: int, col: int, days: int) -> Dictionary:
 		if not covered:
 			continue
 		var rng := RandomNumberGenerator.new()
-		rng.seed = hash("%s|%d|%s|modify" % [world_id, col, str(f.get("id", ""))])
-		var fr := _factor_rand(rng, str(rand_cfg.get("mode", "normal")), float(rand_cfg.get("strength", 0.3)))
+		rng.seed = hash("%s|%d|%s|%s|modify" % [world_id, col, str(f.get("id", "")), pid])
+		var fr := _factor_rand(rng, str(rand_cfg.get("mode", "normal")),
+				float(rand_cfg.get("strength", 0.3))) * deg
 		for d in days:
 			out["th"][d] += float(power.get("thigh", 0.0)) * fr
 			out["tl"][d] += float(power.get("tlow", 0.0)) * fr
@@ -573,7 +736,20 @@ func _phen_day_field(year: int, col: int, days: int, phen_ids: PackedStringArray
 	for pi in phenomena.size():
 		insts.append_array(_instances_for(year, phenomena[pi], pi))
 	_apply_factors(year, insts)
-	var mod_field: Dictionary = _phen_modify_field(year, col, days)
+	var mod_total := {"th": PackedFloat64Array(), "tl": PackedFloat64Array(), "cloud": PackedFloat64Array()}
+	for d in days:
+		mod_total["th"].append(0.0)
+		mod_total["tl"].append(0.0)
+		mod_total["cloud"].append(0.0)
+	for pi in phenomena.size():
+		var mpid := str(phenomena[pi].get("id", ""))
+		if not phen_ids.has(mpid):
+			continue  # 未声明的现象不进分担通道（批M：修饰也走现象通道）
+		var mf: Dictionary = _phen_modify_field(year, col, days, mpid)
+		for d in days:
+			mod_total["th"][d - 1] += float(mf["th"][d - 1])
+			mod_total["tl"][d - 1] += float(mf["tl"][d - 1])
+			mod_total["cloud"][d - 1] += float(mf["cloud"][d - 1])
 	for inst_v in insts:
 		var inst: Dictionary = inst_v
 		var phen: Dictionary = inst["phen"]
@@ -586,47 +762,27 @@ func _phen_day_field(year: int, col: int, days: int, phen_ids: PackedStringArray
 		var sens := climate.phen_sensitivity(pid, col)
 		if sens <= 0.0:
 			continue
-		var life: Dictionary = phen.get("life", {})
-		var a := float(life.get("attack", 0.5))
-		var dcy := float(life.get("decay", 1.0))
-		var s_lvl := clampf(float(life.get("sustain_level", 0.6)), 0.0, 1.0)
-		var s_days := float(life.get("sustain_days", 3.0))
-		var r := float(life.get("release", 2.0))
+		var life_n := life_norm(phen.get("life", {}))
 		var life_days := float(inst["life"])
-		# 城市逐日权重（含高斯模糊：对包络做 σ=phen_smoothing 的核平均）
+		var life_h := life_days * 24.0
+		var first_hit := -1  # 该城被本实例命中（首次覆盖）的日序——包络 t=0（批M 批复）
+		# 城市逐日权重：先覆盖判定，再以「命中后小时数」取包络（含 σ=phen_smoothing 高斯模糊）
 		for d in days:
 			var abs_d := y_abs + d - 1
 			var t := float(abs_d) - float(inst["birth"])
-			var w_raw := 0.0
-			var w_sum := 0.0
-			var g_sum := 0.0
-			var ker := int(ceil(sigma * 2.0)) + 1
-			for k in range(-ker, ker + 1):
-				var tt := t - float(k)
-				if tt < 0.0 or tt > life_days:
-					continue
-				var ev := adsr_value(tt, life_days, a, dcy, s_lvl, s_days, r)
-				var gk := 1.0
-				if sigma > 0.01:
-					gk = exp(-0.5 * float(k * k) / (sigma * sigma))
-				w_raw += ev * gk
-				w_sum += gk
-			if w_sum > 0.0:
-				w_raw /= w_sum
-			if w_raw <= 0.003:
+			if t < 0.0 or t > life_days:
 				continue
-			# 覆盖判定：实例当日位置（路线行进积分）与城市的椭圆距离（km）
+			# 当日位置（路线行进积分表）与城市的椭圆距离（km）
 			var off := Vector2.ZERO
 			var scl := 1.0
-			var travel_d := 0.0
 			var daily: Array = inst.get("daily", [])
 			if daily.size() > 0:
 				var di := clampi(int(t) - 1, 0, daily.size() - 1)
-				travel_d = float(daily[di].travel)
 				off = daily[di].off
 				scl = float(daily[di].scale)
 			var pos: Dictionary
-			if (inst.get("route", {"pts": PackedVector2Array()})["pts"] as PackedVector2Array).is_empty():
+			var rverts: PackedVector2Array = inst.get("route", {}).get("verts", PackedVector2Array())
+			if rverts.is_empty():
 				pos = _instance_pos_static(inst, off)
 			else:
 				pos = _instance_pos_at(inst, int(t) - 1)
@@ -641,6 +797,26 @@ func _phen_day_field(year: int, col: int, days: int, phen_ids: PackedStringArray
 			var inside := (dx * dx) / (ax2 * ax2) + (dy * dy) / (by2 * by2) <= 1.0
 			if not inside:
 				continue
+			if first_hit < 0:
+				first_hit = d
+			var w_raw := 0.0
+			var w_sum := 0.0
+			var ker := int(ceil(sigma * 2.0)) + 1
+			for k in range(-ker, ker + 1):
+				var dd := d - k
+				var th := float(dd - first_hit) * 24.0 + 12.0  # 命中起算的小时（正午采样）
+				var gk := 1.0
+				if sigma > 0.01:
+					gk = exp(-0.5 * float(k * k) / (sigma * sigma))
+				w_sum += gk  # 命中前/寿命外 = 包络 0，仍计入归一化（平滑 = 真实强度的核平均）
+				if th < 0.0 or th > life_h:
+					continue
+				w_raw += adsr_value(th, life_h, float(life_n["attack"]), float(life_n["decay"]),
+						float(life_n["sustain"]) / 256.0, float(life_n["release"])) * gk
+			if w_sum > 0.0:
+				w_raw /= w_sum
+			if w_raw <= 0.003:
+				continue
 			var w := w_raw * sens
 			var gi := d - 1
 			out["gate"][gi] *= clampf(1.0 + float(rules.get("rain_bias", 0.0)) * w, 0.05, 8.0)
@@ -648,9 +824,9 @@ func _phen_day_field(year: int, col: int, days: int, phen_ids: PackedStringArray
 			out["tl"][gi] += float(rules.get("temp_low", 0.0)) * w
 			out["cloud"][gi] += float(rules.get("cloud", 0.0)) * w
 	for d in days:
-		out["th"][d - 1] += float(mod_field["th"][d - 1])
-		out["tl"][d - 1] += float(mod_field["tl"][d - 1])
-		out["cloud"][d - 1] += float(mod_field["cloud"][d - 1])
+		out["th"][d - 1] += float(mod_total["th"][d - 1])
+		out["tl"][d - 1] += float(mod_total["tl"][d - 1])
+		out["cloud"][d - 1] += float(mod_total["cloud"][d - 1])
 	return out
 
 

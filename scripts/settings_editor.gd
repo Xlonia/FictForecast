@@ -216,6 +216,14 @@ var _map_drag_start := Vector2.ZERO # 平移：按下时的 _map_pan
 var _map_drag_base := Vector2.ZERO  # 平移：按下时的图片显示尺寸
 var _map_drag_moved := 0.0          # 平移：累计位移（小于阈值算点击）
 var _map_drag_center := 0.0         # 拖 0° 经线：未取整的中央经线
+var _map_layer_phen := false        # 现象层（路线网）编辑开
+var _map_layer_fac := false         # 因子层（几何形状）编辑开
+var _map_mphen := -1                # 图层选中的现象下标（现象页世界文档）
+var _map_mroute := -1               # 选中路线下标
+var _map_mfac := -1                 # 选中因子下标
+var _map_drag_node := ""            # 拖拽中节点："p:ri:vi" | "f:vi" | ""
+var _map_drag_pt := Vector2.ZERO    # 拖拽中的节点值（路线=归一化 x,y；因子=经度,纬度）
+var _map_drag_uv_off := Vector2.ZERO  # 抓取偏移（按下时节点与鼠标的 uv 差，防跳）
 var _map_drag_lon := 0.0            # 拖 0° 经线：上一帧鼠标处的经度
 var _map_drag_window := {}          # 拖赤道：按下时的纬度窗口（比例尺基准）
 var _map_drag_city := ""            # 拖城市标记
@@ -279,8 +287,8 @@ var _ffw_import_dialog: FileDialog   # 导入 .ffw 内容包（拷进 data/ffmod
 @onready var phen_attack_spin: SpinBox = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins/PhenAttackSpin
 @onready var phen_decay_spin: SpinBox = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins/PhenDecaySpin
 @onready var phen_sus_lvl_spin: SpinBox = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins/PhenSusLvlSpin
-@onready var phen_sus_days_spin: SpinBox = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins/PhenSusDaysSpin
 @onready var phen_release_spin: SpinBox = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins/PhenReleaseSpin
+@onready var route_info_label: Label = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RouteInfoSection/RouteInfoLabel
 @onready var clim_city_pick: OptionButton = $Root/Column/Tabs/ClimTab/ClimTop/ClimCityPick
 @onready var clim_add_btn: Button = $Root/Column/Tabs/ClimTab/ClimTop/ClimAddBtn
 @onready var clim_save_btn: Button = $Root/Column/Tabs/ClimTab/ClimTop/ClimSaveBtn
@@ -290,8 +298,18 @@ var _ffw_import_dialog: FileDialog   # 导入 .ffw 内容包（拷进 data/ffmod
 @onready var gf_save_btn: Button = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/GeoFactorSection/GFSaveBtn
 @onready var rel_rows: VBoxContainer = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RelSection/RelRows
 @onready var rel_add_btn: Button = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RelSection/RelAddBtn
-@onready var kf_rows: VBoxContainer = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/KfSection/KfRows
-@onready var kf_add_btn: Button = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/KfSection/KfAddBtn
+@onready var ui_loc_btn: Button = $Root/Column/Tabs/LocTab/LocTop/UiLocBtn
+@onready var map_phen_layer_check: CheckBox = $Root/Column/Tabs/MapTab/MapLayerRow/MapPhenLayerCheck
+@onready var map_fac_layer_check: CheckBox = $Root/Column/Tabs/MapTab/MapLayerRow/MapFacLayerCheck
+@onready var map_append_check: CheckBox = $Root/Column/Tabs/MapTab/MapLayerRow/MapAppendCheck
+@onready var map_phen_pick: OptionButton = $Root/Column/Tabs/MapTab/MapLayerRow/MapPhenPick
+@onready var map_route_pick: OptionButton = $Root/Column/Tabs/MapTab/MapLayerRow/MapRoutePick
+@onready var map_route_add_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapRouteAddBtn
+@onready var map_route_del_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapRouteDelBtn
+@onready var map_fac_pick: OptionButton = $Root/Column/Tabs/MapTab/MapLayerRow/MapFacPick
+@onready var map_save_layer_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapSaveLayerBtn
+@onready var map_node_rows: VBoxContainer = $Root/Column/Tabs/MapTab/MapNodeRows
+@onready var map_layer_hint: Label = $Root/Column/Tabs/MapTab/MapLayerHint
 
 var phen_world_id := ""
 var phen_data := {}      # Worlds/<id>.phenomena.json 内容
@@ -511,12 +529,19 @@ func _connect_signals() -> void:
 	phen_season_b_spin.value_changed.connect(func(v: float) -> void: _phen_set_origin_season(1, int(v)))
 	phen_p_spin.value_changed.connect(func(v: float) -> void: _phen_set_origin("p_per_day", v))
 	rel_add_btn.pressed.connect(_on_rel_add)
-	kf_add_btn.pressed.connect(_on_kf_add)
 	phen_attack_spin.value_changed.connect(func(v: float) -> void: _phen_set_life("attack", v))
 	phen_decay_spin.value_changed.connect(func(v: float) -> void: _phen_set_life("decay", v))
-	phen_sus_lvl_spin.value_changed.connect(func(v: float) -> void: _phen_set_life("sustain_level", v))
-	phen_sus_days_spin.value_changed.connect(func(v: float) -> void: _phen_set_life("sustain_days", v))
+	phen_sus_lvl_spin.value_changed.connect(func(v: float) -> void: _phen_set_life("sustain", v))
 	phen_release_spin.value_changed.connect(func(v: float) -> void: _phen_set_life("release", v))
+	ui_loc_btn.pressed.connect(_on_ui_loc_open)
+	map_phen_layer_check.toggled.connect(_on_map_phen_layer_toggled)
+	map_fac_layer_check.toggled.connect(_on_map_fac_layer_toggled)
+	map_phen_pick.item_selected.connect(_on_map_mphen_picked)
+	map_route_pick.item_selected.connect(_on_map_mroute_picked)
+	map_fac_pick.item_selected.connect(_on_map_mfac_picked)
+	map_route_add_btn.pressed.connect(_on_map_route_add)
+	map_route_del_btn.pressed.connect(_on_map_route_del)
+	map_save_layer_btn.pressed.connect(_on_map_save_layers)
 	clim_city_pick.item_selected.connect(_on_clim_city_picked)
 	clim_add_btn.pressed.connect(_on_clim_add_row)
 	clim_save_btn.pressed.connect(_on_clim_save)
@@ -2602,9 +2627,150 @@ func _on_loc_import() -> void:
 	_set_status(UiText.f("已导入 %d 条界面字符串（键 = 中文原文；留空 = 显示中文）", [added]))
 
 
+# ———————— 系统本地化专用窗口（批L 批复：ui 组从本地化页剥离）————————
+
+var ui_loc_win: Window = null
+var ui_loc_lang_pick: OptionButton
+var ui_loc_filter: LineEdit
+var ui_loc_rows: VBoxContainer
+var ui_loc_key_edit: LineEdit
+var ui_loc_value_edit: LineEdit
+
+
+func _on_ui_loc_open() -> void:
+	if ui_loc_win == null:
+		_build_ui_loc_window()
+	if _loc_lang_data.is_empty():
+		_select_loc_lang(_loc_lang)  # 语言数据惰性加载——避免在空表上编辑后存盘覆盖语言文件
+	ui_loc_lang_pick.clear()
+	for lang in SettingsStore.list_languages():
+		var disp := SettingsStore.language_display_name(lang)
+		ui_loc_lang_pick.add_item(UiText.f(FMT_ID_NAME, [disp, lang]) if disp != lang else lang, 0)
+		ui_loc_lang_pick.set_item_metadata(ui_loc_lang_pick.item_count - 1, lang)
+	for i in ui_loc_lang_pick.item_count:
+		if str(ui_loc_lang_pick.get_item_metadata(i)) == _loc_lang:
+			ui_loc_lang_pick.select(i)
+			break
+	_rebuild_ui_loc_rows()
+	ui_loc_win.popup_centered()
+
+
+func _build_ui_loc_window() -> void:
+	ui_loc_win = Window.new()
+	ui_loc_win.title = UiText.t("系统本地化（界面字符串 ui 组）")
+	ui_loc_win.size = Vector2i(940, 620)
+	add_child(ui_loc_win)
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.add_theme_constant_override("separation", 6)
+	ui_loc_win.add_child(box)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 6)
+	ui_loc_lang_pick = OptionButton.new()
+	ui_loc_lang_pick.item_selected.connect(func(idx: int) -> void:
+		_select_loc_lang(str(ui_loc_lang_pick.get_item_metadata(idx)))
+		_rebuild_ui_loc_rows())
+	top.add_child(ui_loc_lang_pick)
+	var import_btn := Button.new()
+	import_btn.text = UiText.t("导入界面原文")
+	import_btn.pressed.connect(func() -> void:
+		_on_loc_import()
+		_rebuild_ui_loc_rows())
+	top.add_child(import_btn)
+	ui_loc_filter = LineEdit.new()
+	ui_loc_filter.placeholder_text = UiText.t("过滤键（子串）")
+	ui_loc_filter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ui_loc_filter.text_changed.connect(func(_t: String) -> void: _rebuild_ui_loc_rows())
+	top.add_child(ui_loc_filter)
+	box.add_child(top)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(scroll)
+	ui_loc_rows = VBoxContainer.new()
+	ui_loc_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ui_loc_rows.add_theme_constant_override("separation", 4)
+	scroll.add_child(ui_loc_rows)
+	var add_row := HBoxContainer.new()
+	add_row.add_theme_constant_override("separation", 6)
+	ui_loc_key_edit = LineEdit.new()
+	ui_loc_key_edit.placeholder_text = UiText.t("新键（界面中文原文）")
+	ui_loc_key_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_row.add_child(ui_loc_key_edit)
+	ui_loc_value_edit = LineEdit.new()
+	ui_loc_value_edit.placeholder_text = UiText.t("译文（留空 = 显示中文）")
+	ui_loc_value_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_row.add_child(ui_loc_value_edit)
+	var add_btn := Button.new()
+	add_btn.text = UiText.t("＋添加")
+	add_btn.pressed.connect(func() -> void:
+		var k := ui_loc_key_edit.text.strip_edges()
+		if k.is_empty():
+			return
+		_ensure_lang_group(UiText.GROUP)[k] = ui_loc_value_edit.text
+		ui_loc_key_edit.text = ""
+		ui_loc_value_edit.text = ""
+		_rebuild_ui_loc_rows())
+	add_row.add_child(add_btn)
+	box.add_child(add_row)
+	var save_btn := Button.new()
+	save_btn.text = UiText.t("保存本地化")
+	save_btn.pressed.connect(_save_loc_tab)
+	box.add_child(save_btn)
+
+
+func _rebuild_ui_loc_rows() -> void:
+	if ui_loc_win == null:
+		return
+	_clear_children(ui_loc_rows)
+	var group := _ensure_lang_group(UiText.GROUP)
+	var fl := ui_loc_filter.text.strip_edges()
+	var shown := 0
+	for key in group:
+		if not fl.is_empty() and not str(key).contains(fl):
+			continue
+		shown += 1
+		ui_loc_rows.add_child(_make_ui_loc_row(str(key)))
+	var head := Label.new()
+	head.text = UiText.f("%s 组：%d 条（键 = 界面中文原文；留空译文 = 显示中文；改完用「保存本地化」落盘）",
+			[UiText.GROUP, shown])
+	head.modulate = Color(0.75, 0.8, 0.88)
+	ui_loc_rows.add_child(head)
+	ui_loc_rows.move_child(head, 0)
+
+
+func _make_ui_loc_row(key: String) -> HBoxContainer:
+	var box := HBoxContainer.new()
+	var key_label := Label.new()
+	key_label.text = key
+	key_label.tooltip_text = key
+	key_label.custom_minimum_size = Vector2(360, 0)
+	key_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var value_edit := LineEdit.new()
+	value_edit.text = str(_ensure_lang_group(UiText.GROUP).get(key, ""))
+	value_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if _loc_lang != "zh":
+		value_edit.placeholder_text = key  # 中文原文作参照
+	value_edit.text_changed.connect(func(t: String) -> void:
+		_ensure_lang_group(UiText.GROUP)[key] = t)
+	var del := Button.new()
+	del.text = "✕"
+	del.pressed.connect(func() -> void:
+		_ensure_lang_group(UiText.GROUP).erase(key)
+		_rebuild_ui_loc_rows())
+	box.add_child(key_label)
+	box.add_child(value_edit)
+	box.add_child(del)
+	return box
+
+
 func _rebuild_loc_rows() -> void:
 	_clear_children(loc_rows)
+	var hidden := 0
 	for group in _loc_lang_data:
+		if str(group) == UiText.GROUP:
+			hidden += (_loc_lang_data[group] as Dictionary).size()
+			continue  # ui 组在「系统本地化」窗口维护（批L 批复：本地化页只留命名组）
 		var entries: Dictionary = _loc_lang_data[group]
 		var section := VBoxContainer.new()
 		section.add_theme_constant_override("separation", 4)
@@ -2615,6 +2781,11 @@ func _rebuild_loc_rows() -> void:
 		for key in entries:
 			section.add_child(_make_loc_row(str(group), str(key)))
 		loc_rows.add_child(section)
+	if hidden > 0:
+		var hint := Label.new()
+		hint.text = UiText.f("界面字符串（ui 组，%d 条）已移至「系统本地化」窗口", [hidden])
+		hint.modulate = Color(0.75, 0.8, 0.88)
+		loc_rows.add_child(hint)
 
 
 func _make_loc_row(group: String, key: String) -> HBoxContainer:
@@ -2798,6 +2969,7 @@ func _save_phen_tab() -> void:
 	if phen_world_id.is_empty():
 		_set_status(UiText.t("没有可保存的世界现象"))
 		return
+	_normalize_phen_doc(phen_data)  # 批M：life 整数 / 路线迁移 / ann 对齐
 	var wid := phen_world_id
 	if not _save_key("phen:" + wid):
 		return
@@ -2838,17 +3010,13 @@ func _make_gf_row(entry: Dictionary, on_remove: Callable) -> HBoxContainer:
 	kind_pick.item_selected.connect(func(idx: int) -> void:
 		entry["kind"] = str(kind_pick.get_item_metadata(idx)))
 	var targets_edit := LineEdit.new()
-	targets_edit.text = ",".join((entry.get("targets", {}).get("ids", []) as Array).map(
-			func(x): return str(x)))
-	targets_edit.placeholder_text = "目标现象 id（逗号分隔）"
-	targets_edit.custom_minimum_size = Vector2(170, 0)
+	targets_edit.text = JSON.stringify(_gfac_targets_norm(entry))
+	targets_edit.placeholder_text = "targets JSON：{现象id:力度}（未列 = 0 无影响）"
+	targets_edit.custom_minimum_size = Vector2(230, 0)
 	targets_edit.text_changed.connect(func(t: String) -> void:
-		var ids := []
-		for x in t.split(",", false):
-			ids.append(x.strip_edges())
-		if not entry.has("targets") or typeof(entry["targets"]) != TYPE_DICTIONARY:
-			entry["targets"] = {"ids": [], "groups": []}
-		entry["targets"]["ids"] = ids)
+		var parsed = JSON.parse_string(t)
+		if typeof(parsed) == TYPE_DICTIONARY:
+			entry["targets"] = parsed)
 	var path_edit := LineEdit.new()
 	var sh: Dictionary = entry.get("shape", {})
 	path_edit.text = str(sh.get("path", ""))
@@ -3312,9 +3480,12 @@ func _select_phen_world(id: String) -> void:
 	else:
 		phen_data = _load_doc(key)
 		_snapshot(key, phen_data)
+	_normalize_phen_doc(phen_data)  # 批M：读取即整备（保存后固化）
 	gfac_data = _load_doc("pfac:" + id)
+	_normalize_gfac_doc(gfac_data)
 	_refresh_phen_pick()
 	_rebuild_gf_rows()
+	_refresh_map_layers()
 
 
 func _on_phen_world_picked(index: int) -> void:
@@ -3369,15 +3540,13 @@ func _select_phen_entry() -> void:
 			phen_cd_spin, phen_dur_min_spin, phen_dur_max_spin, phen_lat_min_spin,
 			phen_lat_max_spin, phen_where_pick, phen_season_a_spin, phen_season_b_spin,
 			phen_p_spin, phen_attack_spin, phen_decay_spin, phen_sus_lvl_spin,
-			phen_sus_days_spin, phen_release_spin, clim_add_btn, clim_save_btn,
-			rel_add_btn, kf_add_btn]:
+			phen_release_spin, clim_add_btn, clim_save_btn, rel_add_btn]:
 		if c is LineEdit or c is SpinBox:
 			c.editable = enabled
 		else:
 			c.disabled = not enabled
 	phen_del_btn.disabled = not enabled
 	_clear_children(rel_rows)
-	_clear_children(kf_rows)
 	if e.is_empty():
 		phen_name_edit.text = ""
 		return
@@ -3416,19 +3585,19 @@ func _select_phen_entry() -> void:
 	phen_season_a_spin.value = float(season[0]) if season.size() > 0 else 1.0
 	phen_season_b_spin.value = float(season[1]) if season.size() > 1 else 12.0
 	phen_p_spin.value = float(origin.get("p_per_day", 0.05))
-	var life: Dictionary = e.get("life", {})
-	phen_attack_spin.set_value_no_signal(float(life.get("attack", 0.5)))
-	phen_decay_spin.set_value_no_signal(float(life.get("decay", 1.0)))
-	phen_sus_lvl_spin.set_value_no_signal(float(life.get("sustain_level", 0.6)))
-	phen_sus_days_spin.set_value_no_signal(float(life.get("sustain_days", 3.0)))
-	phen_release_spin.set_value_no_signal(float(life.get("release", 2.0)))
-	_sync_adsr_widget(life)
+	var life_n := WeatherEngine.life_norm(e.get("life", {}) if typeof(e.get("life")) == TYPE_DICTIONARY else {})
+	phen_attack_spin.set_value_no_signal(float(life_n["attack"]))
+	phen_decay_spin.set_value_no_signal(float(life_n["decay"]))
+	phen_sus_lvl_spin.set_value_no_signal(float(life_n["sustain"]))
+	phen_release_spin.set_value_no_signal(float(life_n["release"]))
+	_sync_adsr_widget(life_n)
 	_rebuild_rel_rows()
-	_rebuild_kf_rows()
+	_update_route_info()
 	_form_syncing = was
 
 
-## ADSR 可视化组件（批复：像音源插件那样，单位=天）——拖拽句柄改 life 字段。
+## ADSR 可视化组件（批M：命中城市后的强度包络。A/D/R 整数小时、S 0..256 整数；
+## 延音 = 寿命余量；组件 life_hours 取持续时长均值）。
 func _adsr_widget() -> AdsrEnvelope:
 	if adsr_widget == null:
 		adsr_widget = AdsrEnvelope.new()
@@ -3440,11 +3609,15 @@ func _adsr_widget() -> AdsrEnvelope:
 
 func _sync_adsr_widget(life: Dictionary) -> void:
 	var w := _adsr_widget()
-	w.attack = float(life.get("attack", 0.5))
-	w.decay = float(life.get("decay", 1.0))
-	w.sustain_level = float(life.get("sustain_level", 0.6))
-	w.sustain_days = float(life.get("sustain_days", 3.0))
-	w.release = float(life.get("release", 2.0))
+	var e := _current_phen()
+	var dur: Array = e.get("duration_hours", [48.0, 96.0]) if not e.is_empty() else [48.0, 96.0]
+	var dmin := float(dur[0]) if dur.size() > 0 else 48.0
+	var dmax := float(dur[1]) if dur.size() > 1 else dmin
+	w.life_hours = int(round(maxf(1.0, (dmin + dmax) * 0.5)))
+	w.attack = int(life.get("attack", 12))
+	w.decay = int(life.get("decay", 12))
+	w.sustain = clampi(int(life.get("sustain", 154)), 0, 256)
+	w.release = int(life.get("release", 24))
 	w.queue_redraw()
 
 
@@ -3455,16 +3628,13 @@ func _on_adsr_changed() -> void:
 	if e.is_empty():
 		return
 	var w := _adsr_widget()
-	e["life"] = {
-		"attack": w.attack, "decay": w.decay, "sustain_level": w.sustain_level,
-		"sustain_days": w.sustain_days, "release": w.release,
-	}
+	e["life"] = {"attack": int(w.attack), "decay": int(w.decay),
+			"sustain": int(w.sustain), "release": int(w.release)}
 	_form_syncing = true
-	phen_attack_spin.set_value_no_signal(w.attack)
-	phen_decay_spin.set_value_no_signal(w.decay)
-	phen_sus_lvl_spin.set_value_no_signal(w.sustain_level)
-	phen_sus_days_spin.set_value_no_signal(w.sustain_days)
-	phen_release_spin.set_value_no_signal(w.release)
+	phen_attack_spin.set_value_no_signal(float(w.attack))
+	phen_decay_spin.set_value_no_signal(float(w.decay))
+	phen_sus_lvl_spin.set_value_no_signal(float(w.sustain))
+	phen_release_spin.set_value_no_signal(float(w.release))
 	_form_syncing = false
 
 
@@ -3473,9 +3643,136 @@ func _phen_set_life(key: String, v: float) -> void:
 	if _form_syncing or e.is_empty():
 		return
 	if not e.has("life") or typeof(e["life"]) != TYPE_DICTIONARY:
-		e["life"] = {"attack": 0.5, "decay": 1.0, "sustain_level": 0.6, "sustain_days": 3.0, "release": 2.0}
-	e["life"][key] = v
+		e["life"] = {"attack": 12, "decay": 12, "sustain": 154, "release": 24}
+	e["life"][key] = int(round(v))
 	_sync_adsr_widget(e["life"])
+
+
+## 现象页路线信息行（批M 折中关键帧：路线列表 + 逐点时长/偏差在「地图」页编辑）。
+func _update_route_info() -> void:
+	var e := _current_phen()
+	if e.is_empty():
+		route_info_label.text = UiText.t("运动路线：—（先创建现象）")
+		return
+	var routes: Array = e.get("routes", []) if typeof(e.get("routes")) == TYPE_ARRAY else []
+	if routes.is_empty():
+		route_info_label.text = UiText.t("运动路线：无（静止团块，出生纬度带随机）——到「地图」页·现象层添加路线")
+		return
+	var tot := 0.0
+	for r in routes:
+		if typeof(r) != TYPE_DICTIONARY:
+			continue
+		var ann: Array = r.get("ann", []) if typeof(r.get("ann")) == TYPE_ARRAY else []
+		for k in ann.size() - 1:
+			if typeof(ann[k]) == TYPE_DICTIONARY:
+				tot += float(ann[k].get("dur", 0.0))
+	route_info_label.text = UiText.f(
+			"运动路线 %d 条（加权多路径；已标注时长合计 %.0f 小时，未标注段按速度推导）——到「地图」页·现象层编辑",
+			[routes.size(), tot])
+
+
+## —— 路线/因子数据的整备与换算（批M 折中关键帧；地图图层共用） ——
+
+## 现象文档整备：life 迁移整数小时/S256；旧 path_keyframes → 单条路线；routes[].ann 对齐顶点。
+func _normalize_phen_doc(data: Dictionary) -> void:
+	if typeof(data.get("phenomena")) != TYPE_ARRAY:
+		return
+	for e in data["phenomena"]:
+		var phen: Dictionary = e
+		if typeof(phen.get("life")) == TYPE_DICTIONARY:
+			phen["life"] = WeatherEngine.life_norm(phen["life"])
+		if typeof(phen.get("routes")) != TYPE_ARRAY:
+			phen["routes"] = []
+		var routes: Array = phen["routes"]
+		if routes.is_empty():
+			var kf_src: Array = phen.get("path_keyframes", [])
+			if kf_src.size() >= 2:
+				var parts := PackedStringArray()
+				for kff in kf_src:
+					parts.append("%.4f,%.4f" % [float(kff.get("x", 0.0)), float(kff.get("y", 0.0))])
+				routes.append({"d": "M " + " L ".join(parts), "weight": 1.0})
+			phen.erase("path_keyframes")
+		for r in routes:
+			if typeof(r) == TYPE_DICTIONARY:
+				_route_ann_sync(r)
+
+
+## ann 顶点数对齐：已有标注才补齐/裁剪；空 = 旧数据，留给引擎按速度等速推导。
+func _route_ann_sync(route: Dictionary) -> void:
+	var verts: PackedVector2Array = WeatherEngine._parse_route_verts(str(route.get("d", "")))["verts"]
+	var ann_v: Variant = route.get("ann")
+	var ann: Array = ann_v if typeof(ann_v) == TYPE_ARRAY else []
+	if ann.is_empty():
+		route["ann"] = ann
+		return
+	while ann.size() < verts.size():
+		ann.append({"dur": 24, "w": 0})
+	while ann.size() > verts.size():
+		ann.pop_back()
+	route["ann"] = ann
+
+
+## 顶点列 → SVG d（M/L 折线；可带 Z）。
+func _route_d_from_verts(verts: PackedVector2Array, closed: bool) -> String:
+	var parts := PackedStringArray()
+	for v in verts:
+		parts.append("%.4f,%.4f" % [v.x, v.y])
+	if parts.is_empty():
+		return ""
+	return "M " + " L ".join(parts) + (" Z" if closed else "")
+
+
+## 地图窗编辑时把 ann 补齐成显式标注（时长按 speed_kmh 等速推导）——用户一旦在地图上
+## 编辑该路线，时长即归用户所有。
+func _route_ann_backfill(route: Dictionary, speed_kmh: float) -> void:
+	var cfg := _map_cfg()
+	var verts: PackedVector2Array = WeatherEngine._parse_route_verts(str(route.get("d", "")))["verts"]
+	var ann_v: Variant = route.get("ann")
+	var ann: Array = ann_v if typeof(ann_v) == TYPE_ARRAY else []
+	if ann.is_empty():
+		for k in verts.size():
+			var dur := 0.0
+			if k < verts.size() - 1:
+				dur = _ed_seg_km(verts[k], verts[k + 1], cfg) / maxf(0.5, speed_kmh)
+			ann.append({"dur": ceili(dur), "w": 0})
+	while ann.size() < verts.size():
+		ann.append({"dur": 24, "w": 0})
+	while ann.size() > verts.size():
+		ann.pop_back()
+	route["ann"] = ann
+
+
+func _ed_seg_km(a_norm: Vector2, b_norm: Vector2, cfg: Dictionary) -> float:
+	var la := _route_norm_to_ll(a_norm, cfg)
+	var lb := _route_norm_to_ll(b_norm, cfg)
+	return la.distance_to(lb) * 111.32
+
+
+## 因子 targets 整备（批M：{现象id: 力度} 字典；旧 ids/groups → 每个 id 力度 1.0）。
+func _gfac_targets_norm(entry: Dictionary) -> Dictionary:
+	var tv: Variant = entry.get("targets")
+	var src: Dictionary = tv if typeof(tv) == TYPE_DICTIONARY else {}
+	var out := {}
+	var legacy := false
+	for k in src:
+		if str(k) == "ids" or str(k) == "groups":
+			legacy = true
+			continue
+		var v: Variant = src[k]
+		if typeof(v) == TYPE_FLOAT or typeof(v) == TYPE_INT:
+			out[str(k)] = float(v)
+	if legacy:
+		for id in src.get("ids", []):
+			out[str(id)] = 1.0
+	return out
+
+
+func _normalize_gfac_doc(data: Dictionary) -> void:
+	if typeof(data.get("factors")) != TYPE_ARRAY:
+		return
+	for e in data["factors"]:
+		var f: Dictionary = e
+		f["targets"] = _gfac_targets_norm(f)
 
 
 func _phen_set(key: String, v) -> void:
@@ -3581,7 +3878,8 @@ func _on_phen_created() -> void:
 		"shape": {"type": "ellipse", "axes_km": [1000.0, 400.0]},
 		"rules": {"temp_high": 0.0, "temp_low": 0.0, "rain_bias": 0.0, "cloud": 0.0},
 		"duration_hours": [48.0, 96.0],
-		"path_keyframes": [{"t": 0.0, "x": 0.5, "y": 0.5, "strength": 1.0}],
+		"routes": [],
+		"life": {"attack": 12, "decay": 12, "sustain": 154, "release": 24},
 		"origin": {"lat_min": -30.0, "lat_max": 30.0, "where": "any", "season": [1, 12], "p_per_day": 0.05},
 		"relations": [],
 	})
@@ -3652,62 +3950,6 @@ func _on_rel_add() -> void:
 		e["relations"] = []
 	e["relations"].append({"type": "exclusive", "with": []})
 	_rebuild_rel_rows()
-
-
-func _rebuild_kf_rows() -> void:
-	_clear_children(kf_rows)
-	var e := _current_phen()
-	if e.is_empty():
-		return
-	var arr: Array = e.get("path_keyframes", [])
-	for entry in arr:
-		var d: Dictionary = entry
-		kf_rows.add_child(_make_kf_row(d, func() -> void:
-			(e["path_keyframes"] as Array).erase(d)
-			_rebuild_kf_rows()))
-
-
-func _make_kf_row(entry: Dictionary, on_remove: Callable) -> HBoxContainer:
-	var box := HBoxContainer.new()
-	var defs := [
-		["t", "t", 0.0, 1.0, 0.01],
-		["x", "x", 0.0, 1.0, 0.01],
-		["y", "y", 0.0, 1.0, 0.01],
-		["strength", "强度", 0.0, 3.0, 0.05],
-	]
-	for d in defs:
-		var lab := Label.new()
-		lab.text = UiText.t(d[1])
-		lab.modulate = Color(0.75, 0.8, 0.88)
-		var sp := SpinBox.new()
-		sp.min_value = d[2]
-		sp.max_value = d[3]
-		sp.step = d[4]
-		sp.custom_minimum_size = Vector2(90, 0)
-		sp.value = float(entry.get(d[0], 0.0))
-		var key: String = d[0]
-		sp.value_changed.connect(func(v: float) -> void:
-			entry[key] = v)
-		box.add_child(lab)
-		box.add_child(sp)
-	var del := Button.new()
-	del.text = "✕"
-	del.pressed.connect(on_remove)
-	box.add_child(del)
-	return box
-
-
-func _on_kf_add() -> void:
-	var e := _current_phen()
-	if e.is_empty():
-		return
-	if not e.has("path_keyframes") or typeof(e["path_keyframes"]) != TYPE_ARRAY:
-		e["path_keyframes"] = []
-	var n := (e["path_keyframes"] as Array).size()
-	e["path_keyframes"].append({
-		"t": clampf(n * 0.25, 0.0, 1.0), "x": 0.5, "y": 0.5, "strength": 1.0,
-	})
-	_rebuild_kf_rows()
 
 
 # ———————— 地图页：参考图 + 投影 + 经纬范围；城市定点（点击即存 / 拖动标记）——————
@@ -3864,6 +4106,7 @@ func _sync_map_controls(refresh_cities: bool = true) -> void:
 	_map_syncing = was
 	if refresh_cities:
 		_refresh_map_cities()
+	_refresh_map_layers()
 	_update_map_readout()
 	map_view.queue_redraw()
 
@@ -4170,6 +4413,11 @@ func _draw_map_view() -> void:
 		var equator: bool = lat == 0
 		map_view.draw_line(Vector2(0.0, y), Vector2(view.size.x, y), MAP_HANDLE if equator else MAP_GRID, 2.5 if equator else 1.0)
 		_draw_map_label(font, Vector2(6.0, y - 5.0), _lat_label(lat), MAP_HANDLE if equator else Color(1, 1, 1, 0.92))
+	# 图层（批L/批M）：现象路线网 / 因子几何——压在网格上、城市标记之下
+	if _map_layer_phen and _ed_map_phen_ok():
+		_draw_phen_layer(rect, cfg, font)
+	if _map_layer_fac and _ed_map_phen_ok():
+		_draw_fac_layer(rect, cfg, font)
 	# 城市标记（只画当前世界下的城市，即下拉框里那些）
 	for id in _map_cities:
 		var uv := _map_drag_uv if (_map_drag == "city" and str(id) == _map_drag_city) else _city_uv(str(id))
@@ -4254,6 +4502,18 @@ func _map_motion(pos: Vector2) -> void:
 		"city":
 			_map_drag_uv = _px_to_uv(pos, rect) + _map_drag_offset
 			map_view.queue_redraw()
+		"pnode", "fnode":
+			var uv := _px_to_uv(pos, rect) + _map_drag_uv_off
+			var lln := MapProjection.from_uv(uv, _map_cfg())
+			if _map_drag_node.begins_with("p:"):
+				var cfgm := _map_cfg()
+				var lat_top := float(cfgm.get("lat_top", 90.0))
+				var lat_bot := float(cfgm.get("lat_bottom", -90.0))
+				_map_drag_pt = Vector2(clampf(uv.x, 0.0, 1.0),
+						clampf((lat_top - lln.x) / maxf(0.0001, lat_top - lat_bot), 0.0, 1.0))
+			else:
+				_map_drag_pt = Vector2(lln.y, lln.x)  # 因子存 (经度, 纬度)
+			map_view.queue_redraw()
 		_:
 			var uv := _px_to_uv(pos, rect)
 			_map_hover_in = uv.y >= 0.0 and uv.y <= 1.0
@@ -4294,6 +4554,23 @@ func _map_press(mb: InputEventMouseButton) -> void:
 		_select_map_city_pick()
 		_map_drag_uv = _city_uv(_map_drag_city)
 		_map_drag_offset = _map_drag_uv - _px_to_uv(mb.position, rect)
+	elif hit.begins_with("pnode:"):
+		_map_drag = "pnode"
+		_map_drag_node = hit
+		var pp := hit.substr(6).split(":")
+		var verts: PackedVector2Array = WeatherEngine._parse_route_verts(
+				str(_map_sel_routes()[int(pp[0])].get("d", "")))["verts"]
+		_map_drag_pt = verts[int(pp[1])]
+		_map_drag_uv_off = _route_uv(_map_drag_pt, _map_cfg()) - _px_to_uv(mb.position, rect)
+	elif hit.begins_with("fnode:"):
+		_map_drag = "fnode"
+		_map_drag_node = hit
+		var f0 := _map_sel_factor()
+		var sh0: Dictionary = f0.get("shape", {}) if typeof(f0.get("shape")) == TYPE_DICTIONARY else {}
+		var verts0: PackedVector2Array = WeatherEngine._parse_route_verts(str(sh0.get("path", "")))["verts"]
+		_map_drag_pt = verts0[int(hit.substr(6))]
+		_map_drag_uv_off = MapProjection.to_uv(_map_drag_pt.y, _map_drag_pt.x, _map_cfg()) \
+				- _px_to_uv(mb.position, rect)
 	elif hit == "prime":
 		_map_drag = "prime"
 		_map_drag_center = float(cfg["center_long"])
@@ -4315,9 +4592,16 @@ func _map_press(mb: InputEventMouseButton) -> void:
 func _map_release(mb: InputEventMouseButton) -> void:
 	var was := _map_drag
 	_map_drag = ""
+	_map_drag_node = ""
 	if was == "pan":
 		if _map_drag_moved < 4.0:
-			_click_place(_px_to_uv(mb.position, _map_rect()))
+			var uv := _px_to_uv(mb.position, _map_rect())
+			if map_append_check.pressed and not map_append_check.disabled and _map_append_node(uv):
+				pass  # 追加节点模式：点击地图 = 给选中路线/因子加顶点
+			else:
+				_click_place(uv)
+	elif was == "pnode" or was == "fnode":
+		_map_node_writeback(was)
 	elif was == "prime":
 		_map_cfg()["center_long"] = _round2(_map_drag_center)  # 拖动过程不取整，落定才取
 		_sync_map_controls(false)
@@ -4329,9 +4613,583 @@ func _map_release(mb: InputEventMouseButton) -> void:
 
 
 ## 鼠标按在什么可拖的东西上："city:<ID>" | "prime" | "equator" | ""。
+# —— 地图图层（批L/批M）：现象路线网 + 因子几何 ——两套绘制系统共用地图窗换算。
+
+const MAP_ROUTE_COLS := [Color(0.4, 0.85, 0.95), Color(0.95, 0.6, 0.4),
+		Color(0.6, 0.9, 0.5), Color(0.85, 0.55, 0.9)]
+
+
+## 图层编辑的数据来自「现象页」当前世界，且必须与地图页当前世界一致（坐标窗才有意义）。
+func _ed_map_phen_ok() -> bool:
+	return not phen_world_id.is_empty() and phen_world_id == current_world_id
+
+
+func _map_phen_entry() -> Dictionary:
+	var arr := _phen_list()
+	if _map_mphen >= 0 and _map_mphen < arr.size():
+		return arr[_map_mphen]
+	return {}
+
+
+func _map_sel_routes() -> Array:
+	var e := _map_phen_entry()
+	var rv: Variant = e.get("routes")
+	return rv if typeof(rv) == TYPE_ARRAY else []
+
+
+func _map_sel_route_dict() -> Dictionary:
+	var routes := _map_sel_routes()
+	if _map_mroute >= 0 and _map_mroute < routes.size():
+		return routes[_map_mroute]
+	return {}
+
+
+func _map_sel_factor() -> Dictionary:
+	var arr := _gf_list()
+	if _map_mfac >= 0 and _map_mfac < arr.size():
+		return arr[_map_mfac]
+	return {}
+
+
+## 路线归一化坐标 → (纬度, 经度)——线性地图窗（引擎 _norm_to_ll 同式）。
+func _route_norm_to_ll(p: Vector2, cfg: Dictionary) -> Vector2:
+	var lat_top := float(cfg.get("lat_top", 90.0))
+	var lat_bot := float(cfg.get("lat_bottom", -90.0))
+	var span := float(cfg.get("lon_span", 360.0))
+	var c := float(cfg.get("center_long", 0.0))
+	return Vector2(lat_top - p.y * (lat_top - lat_bot), p.x * span + c - span * 0.5)
+
+
+func _route_uv(p: Vector2, cfg: Dictionary) -> Vector2:
+	var ll := _route_norm_to_ll(p, cfg)
+	return MapProjection.to_uv(ll.x, ll.y, cfg)
+
+
+func _ll_px(lat: float, long: float, rect: Rect2, cfg: Dictionary) -> Vector2:
+	return _uv_to_px(MapProjection.to_uv(lat, long, cfg), rect)
+
+
+func _draw_phen_layer(rect: Rect2, cfg: Dictionary, font: Font) -> void:
+	var arr := _phen_list()
+	for pi in arr.size():
+		var e: Dictionary = arr[pi]
+		var routes := _routes_of(e)
+		var col: Color = MAP_ROUTE_COLS[pi % MAP_ROUTE_COLS.size()]
+		var selected_phen := pi == _map_mphen
+		for ri in routes.size():
+			var route: Dictionary = routes[ri]
+			var verts: PackedVector2Array = WeatherEngine._parse_route_verts(str(route.get("d", "")))["verts"]
+			if verts.is_empty():
+				continue
+			var sel := selected_phen and ri == _map_mroute
+			var line_col := col if selected_phen else Color(col, 0.3)
+			var head := _route_norm_to_ll(verts[0], cfg)
+			var prev := _ll_px(head.x, head.y, rect, cfg)
+			for k in range(1, verts.size()):
+				var ll := _route_norm_to_ll(verts[k], cfg)
+				var cur := _ll_px(ll.x, ll.y, rect, cfg)
+				if prev.distance_to(cur) < rect.size.x * 0.6:
+					map_view.draw_line(prev, cur, line_col, 3.0 if sel else 1.5)
+				prev = cur
+			if sel:
+				for k in verts.size():
+					var ll2 := _route_norm_to_ll(verts[k], cfg)
+					var pos := _ll_px(ll2.x, ll2.y, rect, cfg)
+					if _map_drag_node == "p:%d:%d" % [ri, k]:
+						var ll3 := _route_norm_to_ll(_map_drag_pt, cfg)
+						pos = _ll_px(ll3.x, ll3.y, rect, cfg)
+					map_view.draw_circle(pos, 6.0, MAP_HANDLE)
+					map_view.draw_arc(pos, 6.0, 0, TAU, 20, Color(0, 0, 0, 0.7), 1.5)
+			if selected_phen:
+				var lle := _route_norm_to_ll(verts[verts.size() - 1], cfg)
+				_draw_map_label(font, _ll_px(lle.x, lle.y, rect, cfg) + Vector2(8, -6),
+						"%s·路线%d" % [str(e.get("id", "")), ri], col)
+
+
+func _routes_of(e: Dictionary) -> Array:
+	var rv: Variant = e.get("routes")
+	return rv if typeof(rv) == TYPE_ARRAY else []
+
+
+func _draw_fac_layer(rect: Rect2, cfg: Dictionary, font: Font) -> void:
+	var arr := _gf_list()
+	for fi in arr.size():
+		var f: Dictionary = arr[fi]
+		var sh: Dictionary = f.get("shape", {}) if typeof(f.get("shape")) == TYPE_DICTIONARY else {}
+		var parsed: Dictionary = WeatherEngine._parse_path_pts(str(sh.get("path", "")))
+		var pts: PackedVector2Array = parsed["pts"]  # 世界度坐标 (x=经度, y=纬度)
+		if pts.is_empty():
+			continue
+		var sel := fi == _map_mfac
+		var col := Color(0.98, 0.8, 0.35, 0.9) if sel else Color(0.9, 0.75, 0.45, 0.4)
+		var poly := PackedVector2Array()
+		for q in pts:
+			poly.append(_ll_px(q.y, q.x, rect, cfg))
+		if bool(parsed["closed"]) and poly.size() >= 3:
+			map_view.draw_colored_polygon(poly, Color(col, 0.14))
+			var ring := PackedVector2Array(poly)
+			ring.append(poly[0])
+			map_view.draw_polyline(ring, col, 2.0 if sel else 1.2)
+		else:
+			for k in range(1, poly.size()):
+				if poly[k - 1].distance_to(poly[k]) < rect.size.x * 0.6:
+					map_view.draw_line(poly[k - 1], poly[k], col, 2.0 if sel else 1.2)
+		if sel:
+			var verts: PackedVector2Array = WeatherEngine._parse_route_verts(str(sh.get("path", "")))["verts"]
+			for k in verts.size():
+				var pos := _ll_px(verts[k].y, verts[k].x, rect, cfg)
+				if _map_drag_node == "f:%d" % k:
+					pos = _ll_px(_map_drag_pt.y, _map_drag_pt.x, rect, cfg)
+				map_view.draw_circle(pos, 6.0, MAP_HANDLE)
+				map_view.draw_arc(pos, 6.0, 0, TAU, 20, Color(0, 0, 0, 0.7), 1.5)
+			_draw_map_label(font, poly[0] + Vector2(8, -6), str(f.get("id", "")), col)
+
+
+func _map_hit_phen_node(pos: Vector2, rect: Rect2) -> String:
+	var cfg := _map_cfg()
+	var routes := _map_sel_routes()
+	for ri in routes.size():
+		var route: Dictionary = routes[ri]
+		var verts: PackedVector2Array = WeatherEngine._parse_route_verts(str(route.get("d", "")))["verts"]
+		for k in verts.size():
+			var ll := _route_norm_to_ll(verts[k], cfg)
+			if _ll_px(ll.x, ll.y, rect, cfg).distance_to(pos) <= 9.0:
+				return "pnode:%d:%d" % [ri, k]
+	return ""
+
+
+func _map_hit_fac_node(pos: Vector2, rect: Rect2) -> String:
+	var cfg := _map_cfg()
+	var f := _map_sel_factor()
+	if f.is_empty():
+		return ""
+	var sh: Dictionary = f.get("shape", {}) if typeof(f.get("shape")) == TYPE_DICTIONARY else {}
+	var verts: PackedVector2Array = WeatherEngine._parse_route_verts(str(sh.get("path", "")))["verts"]
+	for k in verts.size():
+		if _ll_px(verts[k].y, verts[k].x, rect, cfg).distance_to(pos) <= 9.0:
+			return "fnode:%d" % k
+	return ""
+
+
+## 拖拽落定：节点位置写回路线 d / 因子 path。
+func _map_node_writeback(node: String) -> void:
+	if node.begins_with("pnode:"):
+		var pp := node.substr(6).split(":")
+		var ri := int(pp[0])
+		var vi := int(pp[1])
+		var routes := _map_sel_routes()
+		if ri < 0 or ri >= routes.size():
+			return
+		var route: Dictionary = routes[ri]
+		var verts: PackedVector2Array = WeatherEngine._parse_route_verts(str(route.get("d", "")))["verts"]
+		if vi < 0 or vi >= verts.size():
+			return
+		verts[vi] = _map_drag_pt
+		var closed := str(route.get("d", "")).strip_edges().to_upper().ends_with("Z")
+		route["d"] = _route_d_from_verts(verts, closed)
+		_route_ann_sync(route)
+		_refresh_map_layers()
+		_set_status(UiText.f("路线 %d 顶点 %d 已移动（记得保存）", [ri, vi]))
+	elif node.begins_with("fnode:"):
+		var vi2 := int(node.substr(6))
+		var f := _map_sel_factor()
+		if f.is_empty():
+			return
+		var sh: Dictionary = f.get("shape", {}) if typeof(f.get("shape")) == TYPE_DICTIONARY else {}
+		var verts2: PackedVector2Array = WeatherEngine._parse_route_verts(str(sh.get("path", "")))["verts"]
+		if vi2 < 0 or vi2 >= verts2.size():
+			return
+		verts2[vi2] = _map_drag_pt
+		var closed2 := str(sh.get("path", "")).strip_edges().to_upper().ends_with("Z")
+		if typeof(f.get("shape")) != TYPE_DICTIONARY:
+			f["shape"] = {}
+		f["shape"]["path"] = _route_d_from_verts(verts2, closed2)
+		_refresh_map_layers()
+		_set_status(UiText.f("因子几何顶点 %d 已移动（记得保存）", [vi2]))
+
+
+## 追加节点（「点击地图=追加节点」模式）：给选中路线 / 选中因子几何加顶点。
+func _map_append_node(uv: Vector2) -> bool:
+	var cfg := _map_cfg()
+	if _map_layer_phen and _ed_map_phen_ok():
+		var route := _map_sel_route_dict()
+		if route.is_empty():
+			_set_status(UiText.t("先选择要编辑的现象与路线（或点「＋路线」）"))
+			return true
+		var verts: PackedVector2Array = WeatherEngine._parse_route_verts(str(route.get("d", "")))["verts"]
+		var ll := MapProjection.from_uv(uv, cfg)
+		var lat_top := float(cfg.get("lat_top", 90.0))
+		var lat_bot := float(cfg.get("lat_bottom", -90.0))
+		verts.append(Vector2(clampf(uv.x, 0.0, 1.0),
+				clampf((lat_top - ll.x) / maxf(0.0001, lat_top - lat_bot), 0.0, 1.0)))
+		route["d"] = _route_d_from_verts(verts, false)
+		_route_ann_sync(route)
+		_map_mroute = _map_mroute if _map_mroute >= 0 else 0
+		_refresh_map_layers()
+		_set_status(UiText.t("已追加路线节点（记得保存）"))
+		return true
+	if _map_layer_fac and _ed_map_phen_ok():
+		var f := _map_sel_factor()
+		if f.is_empty():
+			_set_status(UiText.t("先选择要编辑的因子"))
+			return true
+		var sh: Dictionary = f.get("shape", {}) if typeof(f.get("shape")) == TYPE_DICTIONARY else {}
+		var verts2: PackedVector2Array = WeatherEngine._parse_route_verts(str(sh.get("path", "")))["verts"]
+		var llf := MapProjection.from_uv(uv, cfg)
+		verts2.append(Vector2(llf.y, llf.x))
+		if typeof(f.get("shape")) != TYPE_DICTIONARY:
+			f["shape"] = {}
+		f["shape"]["path"] = _route_d_from_verts(verts2, false)
+		_refresh_map_layers()
+		_set_status(UiText.t("已追加因子几何节点（记得保存）"))
+		return true
+	return false
+
+
+func _refresh_map_layers() -> void:
+	var ok := _ed_map_phen_ok()
+	map_phen_layer_check.disabled = not ok
+	map_fac_layer_check.disabled = not ok
+	map_append_check.disabled = not (ok and (_map_layer_phen or _map_layer_fac))
+	map_route_add_btn.disabled = not (ok and _map_layer_phen and _map_phen_entry().is_empty())
+	map_route_del_btn.disabled = not (ok and _map_layer_phen and _map_mroute >= 0)
+	map_save_layer_btn.disabled = not ok
+	var was := _map_syncing
+	_map_syncing = true
+	map_phen_pick.clear()
+	if ok:
+		var arr := _phen_list()
+		for i2 in arr.size():
+			var eid := str(arr[i2].get("id", ""))
+			map_phen_pick.add_item(eid if not eid.is_empty() else UiText.t("（未命名）"), 0)
+			map_phen_pick.set_item_metadata(i2, i2)
+		if arr.is_empty():
+			map_phen_pick.add_item(UiText.t("（该世界暂无现象——先到「现象」页创建）"), 0)
+			map_phen_pick.set_item_disabled(0, true)
+		if _map_mphen < 0 or _map_mphen >= arr.size():
+			_map_mphen = 0 if not arr.is_empty() else -1
+		if _map_mphen >= 0:
+			map_phen_pick.select(_map_mphen)
+	else:
+		map_phen_pick.add_item(UiText.t("（需与「现象」页同一世界）"), 0)
+		map_phen_pick.set_item_disabled(0, true)
+	map_route_pick.clear()
+	var routes := _map_sel_routes()
+	for ri in routes.size():
+		var r: Dictionary = routes[ri]
+		var ann: Array = r.get("ann", []) if typeof(r.get("ann")) == TYPE_ARRAY else []
+		var tot := 0.0
+		for k in ann.size() - 1:
+			if typeof(ann[k]) == TYPE_DICTIONARY:
+				tot += float(ann[k].get("dur", 0.0))
+		map_route_pick.add_item(UiText.f("路线%d（权重 %.1f / 标注 %.0f 小时）",
+				[ri, float(r.get("weight", 1.0)), tot]), 0)
+		map_route_pick.set_item_metadata(ri, ri)
+	if routes.is_empty():
+		map_route_pick.add_item(UiText.t("（无路线——点「＋路线」或开「点击=追加节点」）"), 0)
+		map_route_pick.set_item_disabled(0, true)
+	elif _map_mroute < 0 or _map_mroute >= routes.size():
+		_map_mroute = 0
+	if _map_mroute >= 0 and not routes.is_empty():
+		map_route_pick.select(_map_mroute)
+	map_fac_pick.clear()
+	var fs := _gf_list()
+	for fi in fs.size():
+		map_fac_pick.add_item("%s·%s" % [str(fs[fi].get("id", "")), str(fs[fi].get("kind", ""))], 0)
+		map_fac_pick.set_item_metadata(fi, fi)
+	if fs.is_empty():
+		map_fac_pick.add_item(UiText.t("（无地理因子——到「现象」页添加）"), 0)
+		map_fac_pick.set_item_disabled(0, true)
+	elif _map_mfac < 0 or _map_mfac >= fs.size():
+		_map_mfac = 0
+	if _map_mfac >= 0 and not fs.is_empty():
+		map_fac_pick.select(_map_mfac)
+	_map_syncing = was
+	_rebuild_map_node_rows()
+	_update_map_layer_hint()
+	map_view.queue_redraw()
+
+
+func _update_map_layer_hint() -> void:
+	if not _ed_map_phen_ok():
+		map_layer_hint.text = UiText.t("现象层/因子层编辑的是「现象页」当前世界的数据——请把两页选到同一个世界")
+		return
+	if _map_layer_phen and _map_layer_fac:
+		map_layer_hint.text = UiText.t("现象层：拖路线顶点改路径、「点击=追加节点」加顶点、下方行改时长/偏差；因子层：拖几何顶点改形状")
+	elif _map_layer_phen:
+		map_layer_hint.text = UiText.t("现象层：拖动路线顶点改路径；勾「点击=追加节点」后点地图加顶点；时长/偏差权重在下方行里改")
+	elif _map_layer_fac:
+		map_layer_hint.text = UiText.t("因子层：拖动几何顶点改形状（闭合=区域，开放=线条）；线条触发=实体路径穿过")
+	else:
+		map_layer_hint.text = UiText.t("勾选「现象层」或「因子层」开始编辑")
+
+
+func _rebuild_map_node_rows() -> void:
+	_clear_children(map_node_rows)
+	if not _ed_map_phen_ok():
+		return
+	if _map_layer_phen:
+		var route := _map_sel_route_dict()
+		if not route.is_empty():
+			var wrow := HBoxContainer.new()
+			var wlab := Label.new()
+			wlab.text = UiText.t("路线权重（多路径加权标号）")
+			wrow.add_child(wlab)
+			var wspin := SpinBox.new()
+			wspin.min_value = 0.0
+			wspin.max_value = 1000.0
+			wspin.step = 0.1
+			wspin.value = float(route.get("weight", 1.0))
+			wspin.value_changed.connect(func(v: float) -> void: route["weight"] = v)
+			wrow.add_child(wspin)
+			map_node_rows.add_child(wrow)
+			var verts: PackedVector2Array = WeatherEngine._parse_route_verts(str(route.get("d", "")))["verts"]
+			var ann_v: Variant = route.get("ann")
+			var ann: Array = ann_v if typeof(ann_v) == TYPE_ARRAY else []
+			for k in verts.size():
+				map_node_rows.add_child(_make_route_vertex_row(route, verts, ann, k))
+	if _map_layer_fac:
+		var f := _map_sel_factor()
+		if not f.is_empty():
+			var sh: Dictionary = f.get("shape", {}) if typeof(f.get("shape")) == TYPE_DICTIONARY else {}
+			var srow := HBoxContainer.new()
+			var slab := Label.new()
+			slab.text = UiText.t("线条触发半宽 stroke（度）")
+			srow.add_child(slab)
+			var sspin := SpinBox.new()
+			sspin.min_value = 0.0
+			sspin.max_value = 30.0
+			sspin.step = 0.1
+			sspin.value = float(sh.get("stroke_deg", 1.0))
+			sspin.value_changed.connect(func(v: float) -> void:
+				if typeof(f.get("shape")) != TYPE_DICTIONARY:
+					f["shape"] = {}
+				f["shape"]["stroke_deg"] = v
+				map_view.queue_redraw())
+			srow.add_child(sspin)
+			map_node_rows.add_child(srow)
+			var verts2: PackedVector2Array = WeatherEngine._parse_route_verts(str(sh.get("path", "")))["verts"]
+			for k in verts2.size():
+				map_node_rows.add_child(_make_fac_vertex_row(f, k))
+
+
+func _make_route_vertex_row(route: Dictionary, verts: PackedVector2Array, ann: Array, k: int) -> HBoxContainer:
+	var box := HBoxContainer.new()
+	var lab := Label.new()
+	lab.text = "v%d" % k
+	lab.custom_minimum_size = Vector2(36, 0)
+	box.add_child(lab)
+	var pos_lab := Label.new()
+	pos_lab.text = "%.3f, %.3f" % [verts[k].x, verts[k].y]
+	pos_lab.custom_minimum_size = Vector2(104, 0)
+	pos_lab.modulate = Color(0.7, 0.76, 0.86)
+	box.add_child(pos_lab)
+	var a: Dictionary = ann[k] if k < ann.size() and typeof(ann[k]) == TYPE_DICTIONARY else {}
+	var dl := Label.new()
+	dl.text = UiText.t("到下一点(h)")
+	box.add_child(dl)
+	var dspin := SpinBox.new()
+	dspin.min_value = 0.0
+	dspin.max_value = 100000.0
+	dspin.step = 1.0
+	dspin.custom_minimum_size = Vector2(96, 0)
+	dspin.value = float(a.get("dur", 0.0))
+	dspin.value_changed.connect(func(v: float) -> void:
+		var ann2: Array = route.get("ann", []) if typeof(route.get("ann")) == TYPE_ARRAY else []
+		if k < ann2.size():
+			ann2[k]["dur"] = int(round(v))
+			map_view.queue_redraw())
+	box.add_child(dspin)
+	var wl := Label.new()
+	wl.text = UiText.t("偏差km")
+	box.add_child(wl)
+	var wspin := SpinBox.new()
+	wspin.min_value = 0.0
+	wspin.max_value = 5000.0
+	wspin.step = 1.0
+	wspin.custom_minimum_size = Vector2(84, 0)
+	wspin.value = float(a.get("w", 0.0))
+	wspin.value_changed.connect(func(v: float) -> void:
+		var ann2: Array = route.get("ann", []) if typeof(route.get("ann")) == TYPE_ARRAY else []
+		if k < ann2.size():
+			ann2[k]["w"] = int(round(v)))
+	box.add_child(wspin)
+	var del := Button.new()
+	del.text = "✕"
+	del.pressed.connect(func() -> void:
+		var vn: PackedVector2Array = WeatherEngine._parse_route_verts(str(route.get("d", "")))["verts"]
+		if vn.size() <= 1:
+			return
+		vn.remove_at(k)
+		var closed := str(route.get("d", "")).strip_edges().to_upper().ends_with("Z")
+		route["d"] = _route_d_from_verts(vn, closed)
+		_route_ann_sync(route)
+		_refresh_map_layers())
+	box.add_child(del)
+	return box
+
+
+func _make_fac_vertex_row(f: Dictionary, k: int) -> HBoxContainer:
+	var box := HBoxContainer.new()
+	var sh: Dictionary = f.get("shape", {}) if typeof(f.get("shape")) == TYPE_DICTIONARY else {}
+	var verts: PackedVector2Array = WeatherEngine._parse_route_verts(str(sh.get("path", "")))["verts"]
+	if k >= verts.size():
+		return box
+	var lab := Label.new()
+	lab.text = "v%d" % k
+	lab.custom_minimum_size = Vector2(36, 0)
+	box.add_child(lab)
+	var lat_lab := Label.new()
+	lat_lab.text = UiText.t("纬度")
+	box.add_child(lat_lab)
+	var lats := SpinBox.new()
+	lats.min_value = -90.0
+	lats.max_value = 90.0
+	lats.step = 0.01
+	lats.custom_minimum_size = Vector2(86, 0)
+	lats.value = float(verts[k].y)
+	var lon_lab := Label.new()
+	lon_lab.text = UiText.t("经度")
+	box.add_child(lon_lab)
+	var lons := SpinBox.new()
+	lons.min_value = -180.0
+	lons.max_value = 180.0
+	lons.step = 0.01
+	lons.custom_minimum_size = Vector2(86, 0)
+	lons.value = float(verts[k].x)
+	var write := func(_v: float) -> void:
+		var sh2: Dictionary = f.get("shape", {}) if typeof(f.get("shape")) == TYPE_DICTIONARY else {}
+		var vs: PackedVector2Array = WeatherEngine._parse_route_verts(str(sh2.get("path", "")))["verts"]
+		if k >= vs.size():
+			return
+		vs[k] = Vector2(lons.value, lats.value)
+		var closed := str(sh2.get("path", "")).strip_edges().to_upper().ends_with("Z")
+		if typeof(f.get("shape")) != TYPE_DICTIONARY:
+			f["shape"] = {}
+		f["shape"]["path"] = _route_d_from_verts(vs, closed)
+		map_view.queue_redraw()
+	lats.value_changed.connect(write)
+	lons.value_changed.connect(write)
+	box.add_child(lats)
+	box.add_child(lons)
+	var del := Button.new()
+	del.text = "✕"
+	del.pressed.connect(func() -> void:
+		var sh2: Dictionary = f.get("shape", {}) if typeof(f.get("shape")) == TYPE_DICTIONARY else {}
+		var vs: PackedVector2Array = WeatherEngine._parse_route_verts(str(sh2.get("path", "")))["verts"]
+		if vs.size() <= 1:
+			return
+		vs.remove_at(k)
+		var closed := str(sh2.get("path", "")).strip_edges().to_upper().ends_with("Z")
+		if typeof(f.get("shape")) != TYPE_DICTIONARY:
+			f["shape"] = {}
+		f["shape"]["path"] = _route_d_from_verts(vs, closed)
+		_refresh_map_layers())
+	box.add_child(del)
+	return box
+
+
+func _on_map_phen_layer_toggled(on: bool) -> void:
+	if _map_syncing:
+		return
+	_map_layer_phen = on
+	if on and _map_layer_fac:
+		_map_layer_fac = false
+		map_fac_layer_check.set_pressed_no_signal(false)
+	if on and _map_mphen < 0:
+		_map_mphen = 0
+	_refresh_map_layers()
+
+
+func _on_map_fac_layer_toggled(on: bool) -> void:
+	if _map_syncing:
+		return
+	_map_layer_fac = on
+	if on and _map_layer_phen:
+		_map_layer_phen = false
+		map_phen_layer_check.set_pressed_no_signal(false)
+	_refresh_map_layers()
+
+
+func _on_map_mphen_picked(idx: int) -> void:
+	if _map_syncing:
+		return
+	_map_mphen = idx
+	_map_mroute = -1
+	_refresh_map_layers()
+
+
+func _on_map_mroute_picked(idx: int) -> void:
+	if _map_syncing:
+		return
+	_map_mroute = idx
+	var route := _map_sel_route_dict()
+	if not route.is_empty():
+		var e := _map_phen_entry()
+		_route_ann_backfill(route, float(e.get("speed_kmh", 10.0)))
+	_refresh_map_layers()
+
+
+func _on_map_mfac_picked(idx: int) -> void:
+	if _map_syncing:
+		return
+	_map_mfac = idx
+	_refresh_map_layers()
+
+
+func _on_map_route_add() -> void:
+	if not _ed_map_phen_ok() or not _map_layer_phen:
+		return
+	var e := _map_phen_entry()
+	if e.is_empty():
+		return
+	if typeof(e.get("routes")) != TYPE_ARRAY:
+		e["routes"] = []
+	(e["routes"] as Array).append({"d": "M 0.5,0.5", "weight": 1.0,
+			"ann": [{"dur": 24, "w": 0}]})
+	_map_mroute = (e["routes"] as Array).size() - 1
+	_refresh_map_layers()
+	_set_status(UiText.t("已添加路线：勾选「点击=追加节点」后在地图上点出顶点"))
+
+
+func _on_map_route_del() -> void:
+	if not _ed_map_phen_ok() or not _map_layer_phen:
+		return
+	var routes := _map_sel_routes()
+	if _map_mroute < 0 or _map_mroute >= routes.size():
+		return
+	routes.remove_at(_map_mroute)
+	_map_mroute = -1
+	_refresh_map_layers()
+
+
+func _on_map_save_layers() -> void:
+	if not _ed_map_phen_ok():
+		_set_status(UiText.t("现象/因子层需要与「现象」页选中的世界一致"))
+		return
+	var msg := ""
+	if _map_layer_phen:
+		_normalize_phen_doc(phen_data)
+		if _save_key("phen:" + phen_world_id):
+			_save_zh_names_if_dirty()
+			msg += UiText.t("现象已保存；")
+	if _map_layer_fac:
+		if SettingsStore.save_phenofactors(phen_world_id, gfac_data) == OK:
+			msg += UiText.t("因子已保存；")
+	_set_status(msg if not msg.is_empty() else UiText.t("没有启用的图层可保存"))
+
+
 func _map_hit(pos: Vector2, rect: Rect2) -> String:
 	var view := Rect2(Vector2.ZERO, map_view.size)
 	var period := _map_period()
+	if _map_layer_phen and _ed_map_phen_ok():
+		var hp := _map_hit_phen_node(pos, rect)
+		if hp != "":
+			return hp
+	if _map_layer_fac and _ed_map_phen_ok():
+		var hf := _map_hit_fac_node(pos, rect)
+		if hf != "":
+			return hf
 	for id in _map_cities:
 		var uv := _city_uv(str(id))
 		if uv.x > -900.0 and _uv_to_px(uv, rect).distance_to(pos) <= MAP_CITY_RADIUS:

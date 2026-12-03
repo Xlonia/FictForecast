@@ -161,7 +161,6 @@ ui:
   年度补偿强度 annual_compensation: Annual compensation annual_compensation
   幻想气象局 FictForecast: 幻想气象局 FictForecast
   开启：以输入框里的经纬度为准，城市在图上的位置随世界地图配置移动；关闭：以城市在参考图上的位置为准，经纬度随地图配置换算: On: the entered lat/long are authoritative; the city moves with the world map settings. Off: the position on the reference map is authoritative; lat/long follow the map settings.
-  强度: Strength
   恢复未保存的草稿: Restore unsaved drafts
   恢复现在: Resume now
   所属世界 world: World
@@ -278,7 +277,6 @@ ui:
   请先选择要导出的城市: Pick the city to export first
   请点在参考图的上下缘之间: Click between the reference map's top and bottom edges
   起源 origin（分布规律：纬度带约束——副热带高压不能出现在北极）: Origin (distribution rules: latitude-band constraints — a subtropical high cannot appear over the Arctic)
-  路径关键帧 path_keyframes（t 生命周期 / x,y 世界归一坐标 0..1 / strength 强度）: Path keyframes (t lifecycle / x,y world-normalized 0..1 / strength)
   跳到下一日: Next day
   迁移速度 speed_kmh: Movement speed speed_kmh
   返回: Back
@@ -311,7 +309,6 @@ ui:
   （随机评分筛选尚未实装）: (random scoring & filtering not yet implemented)
   （雪）: (snow)
   ＋ 添加关系: + Add relation
-  ＋ 添加关键帧: + Add keyframe
   ＋ 添加基准时间: + Add base time
   ＋ 添加壁纸系列: + Add wallpaper set
   ＋ 添加气象效果: + Add weather effect
@@ -486,7 +483,6 @@ ui:
   键行「%s」存在空月值——补全或删除该行: Key row '%s' has empty month values - fill or remove the row
   CSV 写入失败：%s: CSV write failed: %s
   已保存 Climate/%s.csv（主程序菜单「重新加载」后生效）: Saved Climate/%s.csv (takes effect after Reload in the main app menu)
-  ADSR 力度包络（单位=天）：A 到达 / D 衰减 / S 延音电平与时长 / R 释音——拖动圆点调整；包络经城市「现象包络平滑」高斯模糊后生效: ADSR envelope (unit = days): A attack / D decay / S sustain level and length / R release - drag the dots; the envelope is Gaussian-blurred by the city phenomenon-smoothing before taking effect
   城市 CSV——逐月气候表直接编辑（键行 = 语义键；保存写回原 CSV 文件）: City CSV - edit the monthly climate table directly (rows = semantic keys; saving writes back the original CSV file)
   ＋ 添加键行: ＋ Add key row
   保存 CSV: Save CSV
@@ -502,8 +498,58 @@ ui:
   点缓冲: Buffer
   点拖拽: Drag
   接替(0.0.3): Succession (0.0.3)
-  目标现象 id（逗号分隔）: Target phenomenon ids (comma-separated)
   path（SVG d；M/L/C/Z；闭合=区域）: path (SVG d; M/L/C/Z; closed = region)
   power JSON（按 kind）: power JSON (by kind)
   ［世界锚定历］: [World anchor]
   ［世界中核历］: [World core]
+  系统本地化（界面字符串 ui 组）: System localization (UI strings, ui group)
+  导入界面原文: Import UI source strings
+  过滤键（子串）: Filter keys (substring)
+  新键（界面中文原文）: New key (Chinese source string)
+  译文（留空 = 显示中文）: Translation (empty = show Chinese)
+  ＋添加: ＋ Add
+  保存本地化: Save localization
+  %s 组：%d 条（键 = 界面中文原文；留空译文 = 显示中文；改完用「保存本地化」落盘）: %s group: %d entries (keys are Chinese source strings; empty translation = show Chinese; use 'Save localization' to persist)
+  界面字符串（ui 组，%d 条）已移至「系统本地化」窗口: UI strings (ui group, %d entries) moved to the 'System localization' window
+  targets JSON：{现象id:力度}（未列 = 0 无影响）: targets JSON: {phen-id: degree} (unlisted = 0, no effect)
+  运动路线：—（先创建现象）: Movement routes: — (create a phenomenon first)
+  运动路线：无（静止团块，出生纬度带随机）——到「地图」页·现象层添加路线: Movement routes: none (static blob, random birth latitude band) - add routes on the Map page, phenomena layer
+  运动路线 %d 条（加权多路径；已标注时长合计 %.0f 小时，未标注段按速度推导）——到「地图」页·现象层编辑: %d movement routes (weighted multi-path; annotated durations total %.0f h, unannotated legs derive from speed) - edit on Map page, phenomena layer
+  %s·路线%d: %s·route%d
+  路线 %d 顶点 %d 已移动（记得保存）: Route %d vertex %d moved (remember to save)
+  因子几何顶点 %d 已移动（记得保存）: Factor geometry vertex %d moved (remember to save)
+  先选择要编辑的现象与路线（或点「＋路线」）: Select the phenomenon and route to edit first (or click '＋Route')
+  已追加路线节点（记得保存）: Route node appended (remember to save)
+  先选择要编辑的因子: Select the factor to edit first
+  已追加因子几何节点（记得保存）: Factor geometry node appended (remember to save)
+  （该世界暂无现象——先到「现象」页创建）: (No phenomena in this world yet - create one on the Phenomena page)
+  （需与「现象」页同一世界）: (Must be the same world as the Phenomena page)
+  路线%d（权重 %.1f / 标注 %.0f 小时）: Route%d (weight %.1f / annotated %.0f h)
+  （无路线——点「＋路线」或开「点击=追加节点」）: (No routes - click '＋Route' or enable 'Click map = append node')
+  （无地理因子——到「现象」页添加）: (No geo factors - add one on the Phenomena page)
+  现象层/因子层编辑的是「现象页」当前世界的数据——请把两页选到同一个世界: Phenomena/factor layers edit the world currently selected on the Phenomena page - set both pages to the same world
+  现象层：拖路线顶点改路径、「点击=追加节点」加顶点、下方行改时长/偏差；因子层：拖几何顶点改形状: Phenomena layer: drag route vertices to reshape, 'Click map = append node' adds vertices, rows below edit duration/deviation; factor layer: drag geometry vertices to reshape
+  现象层：拖动路线顶点改路径；勾「点击=追加节点」后点地图加顶点；时长/偏差权重在下方行里改: Phenomena layer: drag route vertices to reshape; tick 'Click map = append node' then click the map to add vertices; durations/deviation weights edit in the rows below
+  因子层：拖动几何顶点改形状（闭合=区域，开放=线条）；线条触发=实体路径穿过: Factor layer: drag geometry vertices to reshape (closed = region, open = line); line trigger = entity path crosses
+  勾选「现象层」或「因子层」开始编辑: Tick 'Phenomena layer' or 'Factor layer' to start editing
+  路线权重（多路径加权标号）: Route weight (multi-path weighted labeling)
+  线条触发半宽 stroke（度）: Line trigger half-width stroke (degrees)
+  到下一点(h): To next point (h)
+  偏差km: Deviation km
+  纬度: Lat
+  经度: Long
+  已添加路线：勾选「点击=追加节点」后在地图上点出顶点: Route added: tick 'Click map = append node' then click the map to place vertices
+  现象/因子层需要与「现象」页选中的世界一致: Phenomena/factor layers require the world selected on the Phenomena page
+  现象已保存；: Phenomena saved; 
+  因子已保存；: Factors saved; 
+  没有启用的图层可保存: No active layer to save
+  ADSR 力度包络（批M：命中城市后对该城施加的气候变化强度包络）——A/D/R = 整数小时；S = 0..256 整数（S÷256 = 延音强度倍乘）；延音 = 寿命余量。拖动圆点调整；包络经城市「现象包络平滑」高斯模糊后生效，与运动速度无关: ADSR intensity envelope (after a city is hit): A/D/R = integer hours; S = integer 0..256 (S÷256 = sustain strength multiplier); sustain = remainder of life. Drag the dots to adjust; Gaussian-smoothed by the city's 'phenomenon envelope smoothing', independent of movement speed
+  运动路线：—（路线 v2/批M 折中关键帧：逐点 dur=到下一点小时数、w=实体随机偏差 km；加权多路径）: Movement routes: — (keyframe compromise: per-point dur = hours to next point, w = per-entity random deviation km; weighted multi-path)
+  现象层（路线网）: Phenomena layer (route network)
+  因子层: Factor layer
+  点击地图=追加节点: Click map = append node
+  ＋路线: ＋Route
+  ✕路线: ✕Route
+  保存层编辑: Save layer edits
+  界面字符串（ui 组）的专用窗口：键清单 + 过滤 + 译文编辑；本地化页只保留命名组: Dedicated window for UI strings (ui group): key list + filter + translation editing; the localization page keeps naming groups only
+  系统本地化…: System localization…

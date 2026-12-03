@@ -1363,7 +1363,7 @@ theme_override_constants/separation = 4
 [node name="LifeTitle" type="Label" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
-text = "ADSR 力度包络（单位=天）：A 到达 / D 衰减 / S 延音电平与时长 / R 释音——拖动圆点调整；包络经城市「现象包络平滑」高斯模糊后生效"
+text = "ADSR 力度包络（批M：命中城市后对该城施加的气候变化强度包络）——A/D/R = 整数小时；S = 0..256 整数（S÷256 = 延音强度倍乘）；延音 = 寿命余量。拖动圆点调整；包络经城市「现象包络平滑」高斯模糊后生效，与运动速度无关"
 
 [node name="AdsrHost" type="Control" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection"]
 layout_mode = 2
@@ -1373,45 +1373,49 @@ custom_minimum_size = Vector2(420, 130)
 layout_mode = 2
 theme_override_constants/separation = 6
 
+[node name="AKey" type="Label" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "A(h)"
+
 [node name="PhenAttackSpin" type="SpinBox" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins"]
 layout_mode = 2
-custom_minimum_size = Vector2(90, 0)
-min_value = 0.1
-max_value = 120.0
-step = 0.1
-value = 0.5
+custom_minimum_size = Vector2(86, 0)
+max_value = 100000.0
+value = 12.0
+
+[node name="DKey" type="Label" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "D(h)"
 
 [node name="PhenDecaySpin" type="SpinBox" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins"]
 layout_mode = 2
-custom_minimum_size = Vector2(90, 0)
-min_value = 0.1
-max_value = 120.0
-step = 0.1
-value = 1.0
+custom_minimum_size = Vector2(86, 0)
+max_value = 100000.0
+value = 12.0
+
+[node name="SKey" type="Label" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "S(0-256)"
 
 [node name="PhenSusLvlSpin" type="SpinBox" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins"]
 layout_mode = 2
-custom_minimum_size = Vector2(90, 0)
-min_value = 0.0
-max_value = 1.0
-step = 0.05
-value = 0.6
+custom_minimum_size = Vector2(80, 0)
+max_value = 256.0
+value = 154.0
 
-[node name="PhenSusDaysSpin" type="SpinBox" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins"]
+[node name="RKey" type="Label" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins"]
 layout_mode = 2
-custom_minimum_size = Vector2(90, 0)
-min_value = 0.1
-max_value = 120.0
-step = 0.1
-value = 3.0
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "R(h)"
 
 [node name="PhenReleaseSpin" type="SpinBox" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins"]
 layout_mode = 2
-custom_minimum_size = Vector2(90, 0)
-min_value = 0.1
-max_value = 120.0
-step = 0.1
-value = 2.0
+custom_minimum_size = Vector2(86, 0)
+max_value = 100000.0
+value = 24.0
 
 [node name="GeoFactorSection" type="VBoxContainer" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm"]
 layout_mode = 2
@@ -1451,22 +1455,14 @@ theme_override_constants/separation = 4
 layout_mode = 2
 text = "＋ 添加关系"
 
-[node name="KfSection" type="VBoxContainer" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm"]
+[node name="RouteInfoSection" type="VBoxContainer" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm"]
 layout_mode = 2
 theme_override_constants/separation = 4
 
-[node name="Title" type="Label" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/KfSection"]
+[node name="RouteInfoLabel" type="Label" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RouteInfoSection"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
-text = "路径关键帧 path_keyframes（t 生命周期 / x,y 世界归一坐标 0..1 / strength 强度）"
-
-[node name="KfRows" type="VBoxContainer" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/KfSection"]
-layout_mode = 2
-theme_override_constants/separation = 4
-
-[node name="KfAddBtn" type="Button" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/KfSection"]
-layout_mode = 2
-text = "＋ 添加关键帧"
+text = "运动路线：—（路线 v2/批M 折中关键帧：逐点 dur=到下一点小时数、w=实体随机偏差 km；加权多路径）"
 
 [node name="MapTab" type="VBoxContainer" parent="Root/Column/Tabs"]
 layout_mode = 2
@@ -1599,6 +1595,55 @@ text = "参考图挂在当前世界上。加载后可给城市定点、标定 0�
 layout_mode = 2
 size_flags_vertical = 3
 
+[node name="MapLayerRow" type="HBoxContainer" parent="Root/Column/Tabs/MapTab"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="MapPhenLayerCheck" type="CheckBox" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+layout_mode = 2
+text = "现象层（路线网）"
+
+[node name="MapFacLayerCheck" type="CheckBox" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+layout_mode = 2
+text = "因子层"
+
+[node name="MapAppendCheck" type="CheckBox" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+layout_mode = 2
+text = "点击地图=追加节点"
+
+[node name="MapPhenPick" type="OptionButton" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(150, 0)
+
+[node name="MapRoutePick" type="OptionButton" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(190, 0)
+
+[node name="MapRouteAddBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+layout_mode = 2
+text = "＋路线"
+
+[node name="MapRouteDelBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+layout_mode = 2
+text = "✕路线"
+
+[node name="MapFacPick" type="OptionButton" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(170, 0)
+
+[node name="MapSaveLayerBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+layout_mode = 2
+text = "保存层编辑"
+
+[node name="MapLayerHint" type="Label" parent="Root/Column/Tabs/MapTab"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "勾选「现象层」或「因子层」开始编辑"
+
+[node name="MapNodeRows" type="VBoxContainer" parent="Root/Column/Tabs/MapTab"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
 [node name="LocTab" type="VBoxContainer" parent="Root/Column/Tabs"]
 layout_mode = 2
 theme_override_constants/separation = 8
@@ -1678,6 +1723,11 @@ text = "用这个语言显示界面"
 tooltip_text = "把程序里全部界面中文原文加进 ui 组（键 = 中文原文），填上译文即可"
 layout_mode = 2
 text = "导入界面字符串"
+
+[node name="UiLocBtn" type="Button" parent="Root/Column/Tabs/LocTab/LocTop"]
+tooltip_text = "界面字符串（ui 组）的专用窗口：键清单 + 过滤 + 译文编辑；本地化页只保留命名组"
+layout_mode = 2
+text = "系统本地化…"
 
 [node name="LocScroll" type="ScrollContainer" parent="Root/Column/Tabs/LocTab"]
 layout_mode = 2

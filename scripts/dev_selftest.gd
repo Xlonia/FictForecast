@@ -1414,16 +1414,29 @@ raint,1,2,3,4
 
 ## 31. 气候现象 M2：ADSR 纯函数形状 / 覆盖增温 / 门限位移 / 确定性（直接注入 frame）。
 func _run_phen_m2_section() -> void:
-	# ADSR 纯函数（AdsrEnvelope 组件同源实现）
-	_check(WeatherEngine.adsr_value(-1.0, 10.0, 1.0, 1.0, 0.6, 3.0, 2.0) == 0.0, "包络出生前 = 0")
-	_check(is_equal_approx(WeatherEngine.adsr_value(1.0, 10.0, 1.0, 1.0, 0.6, 3.0, 2.0), 1.0),
+	# ADSR 纯函数（批M：命中城市后的强度包络；A/D/R 整数小时、S=0..256、延音=寿命余量）
+	_check(WeatherEngine.adsr_value(-1.0, 48.0, 12.0, 12.0, 154.0 / 256.0, 12.0) == 0.0, "命中前 = 0")
+	_check(is_equal_approx(WeatherEngine.adsr_value(12.0, 48.0, 12.0, 12.0, 154.0 / 256.0, 12.0), 1.0),
 			"A 段末 = 最大力度 1")
-	_check(absf(WeatherEngine.adsr_value(2.0, 10.0, 1.0, 1.0, 0.6, 3.0, 2.0) - 0.6) < 0.02,
-			"D 段末 = 延音电平")
-	_check(absf(WeatherEngine.adsr_value(4.0, 10.0, 1.0, 1.0, 0.6, 3.0, 2.0) - 0.6) < 0.02,
-			"延音段 = 延音电平")
-	_check(WeatherEngine.adsr_value(9.9, 10.0, 1.0, 1.0, 0.6, 3.0, 2.0) < 0.05,
-			"R 段末 → 0（释放段自 life−R 起）")
+	_check(absf(WeatherEngine.adsr_value(24.0, 48.0, 12.0, 12.0, 154.0 / 256.0, 12.0) - 154.0 / 256.0) < 0.02,
+			"D 段末 = 延音电平 S/256")
+	_check(absf(WeatherEngine.adsr_value(30.0, 48.0, 12.0, 12.0, 154.0 / 256.0, 12.0) - 154.0 / 256.0) < 0.02,
+			"延音段 = S/256（S=154 → 0.602）")
+	_check(WeatherEngine.adsr_value(47.9, 48.0, 12.0, 12.0, 154.0 / 256.0, 12.0) < 0.05,
+			"R 段末 → 0（释放自 life−R 起，延音=寿命余量）")
+	# life 旧→新迁移（整数小时 / S 0..256）
+	var ln := WeatherEngine.life_norm({"attack": 0.5, "decay": 1.0, "sustain_level": 0.6,
+			"sustain_days": 3.0, "release": 2.0})
+	_check(int(ln["attack"]) == 12 and int(ln["decay"]) == 24 and int(ln["sustain"]) == 154
+			and int(ln["release"]) == 48 and not ln.has("sustain_days"),
+			"life 旧→新迁移：0.5/1.0/0.6/2.0 天 → 12/24/154/48 整数小时，sustain_days 弃用")
+	var ln2 := WeatherEngine.life_norm({"attack": 1.4, "decay": 0.0, "sustain": 300, "release": 7.6})
+	_check(int(ln2["attack"]) == 1 and int(ln2["decay"]) == 0 and int(ln2["sustain"]) == 256
+			and int(ln2["release"]) == 8, "life 新格式取整 + S 钳制 0..256")
+	# 因子力度字典（批M：targets = {现象id: 力度}；缺省 = 0 无影响）
+	_check(WeatherEngine._factor_degree({"taifeng": 0.8}, "taifeng") == 0.8
+			and WeatherEngine._factor_degree({"taifeng": 0.8}, "storm") == 0.0,
+			"因子力度字典：按现象取力度，未列 = 0")
 	# 合成世界 + 测试现象（p_per_day=1 → 几乎恒有过境；小经度窗保证覆盖）
 	var cd := ClimateData.load_from_text(
 		"tmean,10,10,10,10
@@ -1446,7 +1459,7 @@ humidity,60,60,60,60
 		"duration_hours": [48.0, 48.0],
 		"shape": {"type": "ellipse", "axes_km": [4000.0, 4000.0]},
 		"rules": {"temp_high": 5.0, "temp_low": 5.0, "cloud": 0.5, "rain_bias": 3.0},
-		"life": {"attack": 0.5, "decay": 1.0, "sustain_level": 0.6, "sustain_days": 3.0, "release": 2.0},
+		"life": {"attack": 12, "decay": 12, "sustain": 154, "release": 12},
 	}]
 	var frame := {"part": rules4, "anchor_rules": rules4, "phenomena": phen,
 			"match_ok": true, "match_id": "", "core_id": ""}
@@ -1471,6 +1484,30 @@ humidity,60,60,60,60
 	_check(a2["high"] == b2["high"], "现象引擎逐日确定性")
 	var mx := eng.month_report(3, 4)
 	_check(is_finite(mx.day_entries[0].high), "门限+现象引擎月末生成正常")
+	# —— 路线折中关键帧（批M）：逐点 dur（小时）行进 + 逐实体 w 偏差（km）——
+	var rt := eng._norm_route({"d": "M 0.25,0.5 L 0.75,0.5", "weight": 1.0,
+			"ann": [{"dur": 48, "w": 0}, {"dur": 0, "w": 0}]}, 10.0)
+	var p0: Dictionary = eng._route_pos_time(rt, 0.0, [])
+	var pm: Dictionary = eng._route_pos_time(rt, 24.0, [])
+	var p1: Dictionary = eng._route_pos_time(rt, 96.0, [])
+	_check(absf(float(p0.long) - 10.0) < 0.01 and absf(float(p0.lat) - 5.0) < 0.01,
+			"路线 pt=0 在首顶点（地图窗换算）")
+	_check(absf(float(pm.long) - 20.0) < 0.02, "pt=24h（48h 段中点）行进到经度 20")
+	_check(absf(float(p1.long) - 30.0) < 0.01, "pt 超总时长 → 停在末顶点（经度 30）")
+	# 实体偏差：km 偏移经纬度换算；固定不随 pt 抖动、可确定复现
+	var offs := [Vector2(100, 0), Vector2(0, 0)]
+	var pd0: Dictionary = eng._route_pos_time(rt, 24.0, offs)
+	var pd1: Dictionary = eng._route_pos_time(rt, 24.0, offs)
+	var exp_off := 50.0 / (111.32 * cos(deg_to_rad(5.0)))
+	_check(absf(float(pd0.long) - (20.0 + exp_off)) < 0.02,
+			"w 偏差插值：段中点偏移 = 100km 之半换算经度（%.3f）" % exp_off)
+	_check(float(pd0.long) == float(pd1.long), "实体实际路径固定（同一 offs 复现一致）")
+	var rt3 := eng._norm_route({"d": "M 0.25,0.5 L 0.75,0.5"}, 10.0)
+	var th := float(rt3["total_h"])
+	_check(th > 215.0 and th < 232.0,
+			"旧路线无 ann → 时长按 speed_kmh 等速推导（20° ≈ 2226km / 10km/h ≈ %.0f h）" % th)
+	var pzero: Dictionary = eng._route_pos_time(rt, -5.0, [])
+	_check(absf(float(pzero.long) - 10.0) < 0.01, "负路径小时 → 首顶点（钳制）")
 
 
 ## 32. 气候现象 M3：渐近补偿——补偿开 → 多年系综回归气候表；补偿关 → 现象推高均值。
@@ -1487,12 +1524,16 @@ func _run_phen_m3_section() -> void:
 		"origin": {"p_per_day": 0.3, "lat_min": 0.0, "lat_max": 5.0, "season": [1, 12]},
 		"duration_hours": [48.0, 48.0],
 		"shape": {"type": "ellipse", "axes_km": [4000.0, 4000.0]},
-		"rules": {"temp_high": 5.0, "temp_low": 5.0, "cloud": 0.5, "rain_bias": 3.0},
-		"life": {"attack": 0.5, "decay": 1.0, "sustain_level": 0.6, "sustain_days": 3.0, "release": 2.0},
+		# cloud/rain_bias 置 0：补偿恒等式只平衡 th/tl 通道，度量须不被云雨耦合污染
+		"rules": {"temp_high": 5.0, "temp_low": 5.0, "cloud": 0.0, "rain_bias": 0.0},
+		"life": {"attack": 12, "decay": 12, "sustain": 154, "release": 12},
 	}]
 	var years := 60
 	var acc_on := 0.0
 	var acc_off := 0.0
+	var acc_on_m := 0.0
+	var acc_off_m := 0.0
+	var acc_base_m := 0.0
 	var w_on := {"seed": "", "monthly_total_strength": 0.0, "annual_compensation": 1.0,
 			"map": {"lat_top": 10.0, "lat_bottom": 0.0, "lon_span": 40.0, "center_long": 20.0}}
 	var w_off := world
@@ -1503,11 +1544,33 @@ func _run_phen_m3_section() -> void:
 				{"part": rules4, "anchor_rules": rules4, "phenomena": phen, "match_ok": true})
 		var e_off := WeatherEngine.new(cd, "pw3w", w_off, city,
 				{"part": rules4, "anchor_rules": rules4, "phenomena": phen, "match_ok": true})
-		acc_on += float(e_on.month_report(yr, 3).day_entries[14].high)
-		acc_off += float(e_off.month_report(yr, 3).day_entries[14].high)
+		var e_base := WeatherEngine.new(cd, "pw3w", w_off, city,
+				{"part": rules4, "anchor_rules": rules4, "phenomena": [], "match_ok": true})
+		var mr_base: Dictionary = e_base.month_report(yr, 3)
+		var m_base := 0.0
+		for de in mr_base.day_entries:
+			m_base += float(de.high)
+		acc_base_m += m_base / mr_base.day_entries.size()
+		var mr_on: Dictionary = e_on.month_report(yr, 3)
+		var mr_off: Dictionary = e_off.month_report(yr, 3)
+		acc_on += float(mr_on.day_entries[14].high)
+		acc_off += float(mr_off.day_entries[14].high)
+		var m_on := 0.0
+		var m_off := 0.0
+		for de in mr_on.day_entries:
+			m_on += float(de.high)
+		for de in mr_off.day_entries:
+			m_off += float(de.high)
+		acc_on_m += m_on / mr_on.day_entries.size()
+		acc_off_m += m_off / mr_off.day_entries.size()
 	var mean_on := acc_on / years
 	var mean_off := acc_off / years
-	_check(absf(mean_on - 12.0) < 1.2,
-			"补偿开：60 年系综月中高温 %.2f ≈ 气候表 12（渐近回归）" % mean_on)
-	_check(mean_off > mean_on + 0.8,
-			"补偿关：现象推高均值（%.2f > 补偿开 %.2f + 0.8）——灾害不再被统计表掩盖的对立面验证" % [mean_off, mean_on])
+	var mean_on_m := acc_on_m / years
+	var mean_off_m := acc_off_m / years
+	var mean_base_m := acc_base_m / years
+	# 补偿恒等式作用在月总量：补偿开 → 月均回归「无现象基线」（基线含天空修动的气候水平）；
+	# 单日只是噪声估计量（批复「check the math」针对 E[月总量]）
+	_check(absf(mean_on_m - mean_base_m) < 0.6,
+			"补偿开：60 年系综月均高温 %.2f 回归无现象基线 %.2f（±0.6，月总量恒等式）" % [mean_on_m, mean_base_m])
+	_check(mean_off_m > mean_on_m + 0.8,
+			"补偿关：现象推高月均（%.2f > 补偿开 %.2f + 0.8）——灾害不再被统计表掩盖的对立面验证" % [mean_off_m, mean_on_m])
