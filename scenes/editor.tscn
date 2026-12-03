@@ -1356,6 +1356,63 @@ max_value = 1.0
 step = 0.01
 value = 0.05
 
+[node name="LifeSection" type="VBoxContainer" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="LifeTitle" type="Label" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "ADSR 力度包络（单位=天）：A 到达 / D 衰减 / S 延音电平与时长 / R 释音——拖动圆点调整；包络经城市「现象包络平滑」高斯模糊后生效"
+
+[node name="AdsrHost" type="Control" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection"]
+layout_mode = 2
+custom_minimum_size = Vector2(420, 130)
+
+[node name="LifeSpins" type="HBoxContainer" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="PhenAttackSpin" type="SpinBox" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins"]
+layout_mode = 2
+custom_minimum_size = Vector2(90, 0)
+min_value = 0.1
+max_value = 120.0
+step = 0.1
+value = 0.5
+
+[node name="PhenDecaySpin" type="SpinBox" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins"]
+layout_mode = 2
+custom_minimum_size = Vector2(90, 0)
+min_value = 0.1
+max_value = 120.0
+step = 0.1
+value = 1.0
+
+[node name="PhenSusLvlSpin" type="SpinBox" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins"]
+layout_mode = 2
+custom_minimum_size = Vector2(90, 0)
+min_value = 0.0
+max_value = 1.0
+step = 0.05
+value = 0.6
+
+[node name="PhenSusDaysSpin" type="SpinBox" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins"]
+layout_mode = 2
+custom_minimum_size = Vector2(90, 0)
+min_value = 0.1
+max_value = 120.0
+step = 0.1
+value = 3.0
+
+[node name="PhenReleaseSpin" type="SpinBox" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins"]
+layout_mode = 2
+custom_minimum_size = Vector2(90, 0)
+min_value = 0.1
+max_value = 120.0
+step = 0.1
+value = 2.0
+
 [node name="RelSection" type="VBoxContainer" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm"]
 layout_mode = 2
 theme_override_constants/separation = 4
@@ -1609,6 +1666,40 @@ size_flags_vertical = 3
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 8
+
+[node name="ClimTab" type="VBoxContainer" parent="Root/Column/Tabs"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="ClimTop" type="HBoxContainer" parent="Root/Column/Tabs/ClimTab"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="ClimCityKey" type="Label" parent="Root/Column/Tabs/ClimTab/ClimTop"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "城市 CSV——逐月气候表直接编辑（键行 = 语义键；保存写回原 CSV 文件）"
+
+[node name="ClimCityPick" type="OptionButton" parent="Root/Column/Tabs/ClimTab/ClimTop"]
+layout_mode = 2
+custom_minimum_size = Vector2(220, 0)
+
+[node name="ClimAddBtn" type="Button" parent="Root/Column/Tabs/ClimTab/ClimTop"]
+layout_mode = 2
+text = "＋ 添加键行"
+
+[node name="ClimSaveBtn" type="Button" parent="Root/Column/Tabs/ClimTab/ClimTop"]
+layout_mode = 2
+text = "保存 CSV"
+
+[node name="ClimScroll" type="ScrollContainer" parent="Root/Column/Tabs/ClimTab"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="ClimRows" type="VBoxContainer" parent="Root/Column/Tabs/ClimTab/ClimScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 4
 
 [node name="LocAdd" type="HBoxContainer" parent="Root/Column/Tabs/LocTab"]
 layout_mode = 2

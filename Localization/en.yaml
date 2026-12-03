@@ -479,3 +479,15 @@ ui:
   月平滑强度——理想日曲线的过渡深度（1=彻底平滑无日阶跃，0=旧锐切）: Month blend strength — transition depth of the ideal-day curve (1 = fully smooth, no day-level jumps; 0 = legacy sharp)
   气候稳定度——年平面噪声乘数（小=四平八稳，大=旱涝极端）: Climate stability — year-plane noise multiplier (low = even; high = drought/flood extremes)
   现象包络平滑（天，高斯模糊 σ；0=关）: Phenomenon envelope smoothing (days, Gaussian σ; 0 = off)
+  气候: Climate
+  没有选中城市: No city selected
+  内容包来源的气候表不可直接保存——请编辑包文件或另存散文件: Pack-sourced climate tables cannot be saved directly - edit the pack file or save as a loose file
+  存在空键行——补上键名再保存: There are rows with empty keys - fill in key names before saving
+  键行「%s」重复——改掉重复键再保存: Duplicate key row '%s' - rename it before saving
+  键行「%s」存在空月值——补全或删除该行: Key row '%s' has empty month values - fill or remove the row
+  CSV 写入失败：%s: CSV write failed: %s
+  已保存 Climate/%s.csv（主程序菜单「重新加载」后生效）: Saved Climate/%s.csv (takes effect after Reload in the main app menu)
+  ADSR 力度包络（单位=天）：A 到达 / D 衰减 / S 延音电平与时长 / R 释音——拖动圆点调整；包络经城市「现象包络平滑」高斯模糊后生效: ADSR envelope (unit = days): A attack / D decay / S sustain level and length / R release - drag the dots; the envelope is Gaussian-blurred by the city phenomenon-smoothing before taking effect
+  城市 CSV——逐月气候表直接编辑（键行 = 语义键；保存写回原 CSV 文件）: City CSV - edit the monthly climate table directly (rows = semantic keys; saving writes back the original CSV file)
+  ＋ 添加键行: ＋ Add key row
+  保存 CSV: Save CSV

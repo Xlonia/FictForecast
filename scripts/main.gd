@@ -655,6 +655,8 @@ func _build_engine() -> WeatherEngine:
 	if wid != "" and SettingsStore.list_world_ids().has(wid):
 		world_data = SettingsStore.load_world(wid)
 		frame = SettingsStore.engine_frame(world_data, climate.months_count())
+		var ph: Dictionary = SettingsStore.load_phenomena(wid)
+		frame["phenomena"] = ph.get("phenomena", [])
 	return WeatherEngine.new(climate, wid, world_data, city_data, frame)
 
 

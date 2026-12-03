@@ -276,6 +276,15 @@ var _ffw_import_dialog: FileDialog   # 导入 .ffw 内容包（拷进 data/ffmod
 @onready var phen_season_a_spin: SpinBox = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/OriginSection/OriginRow2/PhenSeasonASpin
 @onready var phen_season_b_spin: SpinBox = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/OriginSection/OriginRow2/PhenSeasonBSpin
 @onready var phen_p_spin: SpinBox = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/OriginSection/OriginRow2/PhenPSpin
+@onready var phen_attack_spin: SpinBox = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins/PhenAttackSpin
+@onready var phen_decay_spin: SpinBox = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins/PhenDecaySpin
+@onready var phen_sus_lvl_spin: SpinBox = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins/PhenSusLvlSpin
+@onready var phen_sus_days_spin: SpinBox = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins/PhenSusDaysSpin
+@onready var phen_release_spin: SpinBox = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins/PhenReleaseSpin
+@onready var clim_city_pick: OptionButton = $Root/Column/Tabs/ClimTab/ClimTop/ClimCityPick
+@onready var clim_add_btn: Button = $Root/Column/Tabs/ClimTab/ClimTop/ClimAddBtn
+@onready var clim_save_btn: Button = $Root/Column/Tabs/ClimTab/ClimTop/ClimSaveBtn
+@onready var clim_rows: VBoxContainer = $Root/Column/Tabs/ClimTab/ClimScroll/ClimRows
 @onready var rel_rows: VBoxContainer = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RelSection/RelRows
 @onready var rel_add_btn: Button = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RelSection/RelAddBtn
 @onready var kf_rows: VBoxContainer = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/KfSection/KfRows
@@ -292,6 +301,7 @@ var fac_faction_id := "" # 势力页当前势力 id
 var cal_entry_idx := -1  # 历法页当前 calendars 下标（与世界页共用 current_world 文档）
 var _cal_syncing := false
 var cal_gen_mode := 0  # 0 固定 / 1 数列 / 2 闰月·公转式 / 3 闰月·周期 / 4 表达式
+var adsr_widget: AdsrEnvelope = null
 var _fest_syncing := false
 var _fac_syncing := false
 var res_world_id := ""   # 资源页当前世界（resources 附属文件，批D 批复）
@@ -498,6 +508,14 @@ func _connect_signals() -> void:
 	phen_p_spin.value_changed.connect(func(v: float) -> void: _phen_set_origin("p_per_day", v))
 	rel_add_btn.pressed.connect(_on_rel_add)
 	kf_add_btn.pressed.connect(_on_kf_add)
+	phen_attack_spin.value_changed.connect(func(v: float) -> void: _phen_set_life("attack", v))
+	phen_decay_spin.value_changed.connect(func(v: float) -> void: _phen_set_life("decay", v))
+	phen_sus_lvl_spin.value_changed.connect(func(v: float) -> void: _phen_set_life("sustain_level", v))
+	phen_sus_days_spin.value_changed.connect(func(v: float) -> void: _phen_set_life("sustain_days", v))
+	phen_release_spin.value_changed.connect(func(v: float) -> void: _phen_set_life("release", v))
+	clim_city_pick.item_selected.connect(_on_clim_city_picked)
+	clim_add_btn.pressed.connect(_on_clim_add_row)
+	clim_save_btn.pressed.connect(_on_clim_save)
 
 	# —— 本地化页 ——
 	loc_add_btn.pressed.connect(_on_loc_add)
@@ -554,6 +572,7 @@ func _set_tab_titles() -> void:
 	tabs.set_tab_title(6, UiText.t("现象"))
 	tabs.set_tab_title(7, UiText.t("地图"))
 	tabs.set_tab_title(8, UiText.t("本地化"))
+	tabs.set_tab_title(9, UiText.t("气候"))
 
 
 func _build_dialogs() -> void:
@@ -919,6 +938,7 @@ func _refresh_worlds() -> void:
 	_refresh_fest_worlds()
 	_refresh_fac_worlds()
 	_refresh_res_worlds()
+	_refresh_clim_citys()
 
 
 func _select_world(id: String) -> void:
@@ -2765,6 +2785,129 @@ func _save_phen_tab() -> void:
 	_set_status(UiText.f("已保存 Worlds/%s.phenomena.json 与本地化", [wid]))
 
 
+# ———————— 气候页（批K 补充批复：城市每月气候数据在编辑器内修改）——————
+
+var clim_city_id := ""
+var clim_order: Array = []   # 行序：[{key: String, values: Array[float]}]
+
+
+func _refresh_clim_citys() -> void:
+	clim_city_pick.clear()
+	var ids := SettingsStore.list_city_ids()
+	for id in ids:
+		clim_city_pick.add_item(id, 0)
+		clim_city_pick.set_item_metadata(clim_city_pick.item_count - 1, id)
+	if ids.is_empty():
+		clim_city_pick.add_item(UiText.t("（Climate/ 下没有城市 CSV）"), 0)
+		clim_city_pick.set_item_disabled(0, true)
+
+
+func _on_clim_city_picked(index: int) -> void:
+	_select_clim_city(str(clim_city_pick.get_item_metadata(index)))
+
+
+func _select_clim_city(id: String) -> void:
+	clim_city_id = id
+	clim_order.clear()
+	if id != "":
+		var cd := SettingsStore.load_climate(id)
+		if cd != null:
+			for key in cd.monthly:
+				var arr: PackedFloat64Array = cd.monthly[key]
+				var vals: Array = []
+				for v in arr:
+					vals.append(float(v))
+				clim_order.append({"key": str(key), "values": vals})
+	_rebuild_clim_rows()
+
+
+func _clim_months() -> int:
+	var n := 0
+	for row in clim_order:
+		n = maxi(n, (row["values"] as Array).size())
+	return maxi(n, 1)
+
+
+func _rebuild_clim_rows() -> void:
+	_clear_children(clim_rows)
+	var n := _clim_months()
+	for row in clim_order:
+		clim_rows.add_child(_make_clim_row(row, n,
+				func() -> void:
+					clim_order.erase(row)
+					_rebuild_clim_rows()))
+
+
+func _make_clim_row(row: Dictionary, months: int, on_remove: Callable) -> HBoxContainer:
+	var box := HBoxContainer.new()
+	var key_edit := LineEdit.new()
+	key_edit.text = str(row["key"])
+	key_edit.custom_minimum_size = Vector2(150, 0)
+	key_edit.text_changed.connect(func(t: String) -> void: row["key"] = t)
+	box.add_child(key_edit)
+	var vals: Array = row["values"]
+	while vals.size() < months:
+		vals.append(NAN)
+	for m in months:
+		var cell := LineEdit.new()
+		cell.text = "" if is_nan(float(vals[m])) else str(float(vals[m]))
+		cell.custom_minimum_size = Vector2(64, 0)
+		var mm := m
+		cell.text_changed.connect(func(t: String) -> void:
+			vals[mm] = float(t) if t.is_valid_float() else NAN)
+		box.add_child(cell)
+	var del := Button.new()
+	del.text = "✕"
+	del.pressed.connect(on_remove)
+	box.add_child(del)
+	return box
+
+
+func _on_clim_add_row() -> void:
+	clim_order.append({"key": "", "values": []})
+	_rebuild_clim_rows()
+
+
+func _on_clim_save() -> void:
+	if clim_city_id.is_empty():
+		_set_status(UiText.t("没有选中城市"))
+		return
+	var cd := SettingsStore.load_climate(clim_city_id)
+	var src := cd.source_path if cd != null else ""
+	if src.begins_with("ffw:"):
+		_set_status(UiText.t("内容包来源的气候表不可直接保存——请编辑包文件或另存散文件"))
+		return
+	# 校验：键非空且唯一、月值必须全为数值
+	var seen := {}
+	for row in clim_order:
+		var key := str(row["key"]).strip_edges()
+		if key.is_empty():
+			_set_status(UiText.t("存在空键行——补上键名再保存"))
+			return
+		if seen.has(key):
+			_set_status(UiText.f("键行「%s」重复——改掉重复键再保存", [key]))
+			return
+		seen[key] = true
+		for v in row["values"]:
+			if typeof(v) == TYPE_FLOAT and is_nan(v):
+				_set_status(UiText.f("键行「%s」存在空月值——补全或删除该行", [key]))
+				return
+	var lines := PackedStringArray()
+	for row in clim_order:
+		var parts := PackedStringArray([str(row["key"]).strip_edges()])
+		for v in row["values"]:
+			parts.append("%.4g" % float(v))
+		lines.append(",".join(parts))
+	var text := "\n".join(lines) + "\n"
+	var f := FileAccess.open(src, FileAccess.WRITE)
+	if f == null:
+		_set_status(UiText.f("CSV 写入失败：%s", [src]))
+		return
+	f.store_string(text)
+	f.close()
+	_set_status(UiText.f("已保存 Climate/%s.csv（主程序菜单「重新加载」后生效）", [clim_city_id]))
+
+
 func _save_loc_tab() -> void:
 	if not _save_key("loc:" + _loc_lang):
 		return
@@ -3106,7 +3249,9 @@ func _select_phen_entry() -> void:
 			phen_axis_a_spin, phen_axis_b_spin, phen_th_spin, phen_tl_spin, phen_rb_spin,
 			phen_cd_spin, phen_dur_min_spin, phen_dur_max_spin, phen_lat_min_spin,
 			phen_lat_max_spin, phen_where_pick, phen_season_a_spin, phen_season_b_spin,
-			phen_p_spin, rel_add_btn, kf_add_btn]:
+			phen_p_spin, phen_attack_spin, phen_decay_spin, phen_sus_lvl_spin,
+			phen_sus_days_spin, phen_release_spin, clim_add_btn, clim_save_btn,
+			rel_add_btn, kf_add_btn]:
 		if c is LineEdit or c is SpinBox:
 			c.editable = enabled
 		else:
@@ -3151,9 +3296,66 @@ func _select_phen_entry() -> void:
 	phen_season_a_spin.value = float(season[0]) if season.size() > 0 else 1.0
 	phen_season_b_spin.value = float(season[1]) if season.size() > 1 else 12.0
 	phen_p_spin.value = float(origin.get("p_per_day", 0.05))
+	var life: Dictionary = e.get("life", {})
+	phen_attack_spin.set_value_no_signal(float(life.get("attack", 0.5)))
+	phen_decay_spin.set_value_no_signal(float(life.get("decay", 1.0)))
+	phen_sus_lvl_spin.set_value_no_signal(float(life.get("sustain_level", 0.6)))
+	phen_sus_days_spin.set_value_no_signal(float(life.get("sustain_days", 3.0)))
+	phen_release_spin.set_value_no_signal(float(life.get("release", 2.0)))
+	_sync_adsr_widget(life)
 	_rebuild_rel_rows()
 	_rebuild_kf_rows()
 	_form_syncing = was
+
+
+## ADSR 可视化组件（批复：像音源插件那样，单位=天）——拖拽句柄改 life 字段。
+func _adsr_widget() -> AdsrEnvelope:
+	if adsr_widget == null:
+		adsr_widget = AdsrEnvelope.new()
+		adsr_widget.custom_minimum_size = Vector2(420, 130)
+		($Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/AdsrHost as Control).add_child(adsr_widget)
+		adsr_widget.changed.connect(_on_adsr_changed)
+	return adsr_widget
+
+
+func _sync_adsr_widget(life: Dictionary) -> void:
+	var w := _adsr_widget()
+	w.attack = float(life.get("attack", 0.5))
+	w.decay = float(life.get("decay", 1.0))
+	w.sustain_level = float(life.get("sustain_level", 0.6))
+	w.sustain_days = float(life.get("sustain_days", 3.0))
+	w.release = float(life.get("release", 2.0))
+	w.queue_redraw()
+
+
+func _on_adsr_changed() -> void:
+	if _form_syncing:
+		return
+	var e := _current_phen()
+	if e.is_empty():
+		return
+	var w := _adsr_widget()
+	e["life"] = {
+		"attack": w.attack, "decay": w.decay, "sustain_level": w.sustain_level,
+		"sustain_days": w.sustain_days, "release": w.release,
+	}
+	_form_syncing = true
+	phen_attack_spin.set_value_no_signal(w.attack)
+	phen_decay_spin.set_value_no_signal(w.decay)
+	phen_sus_lvl_spin.set_value_no_signal(w.sustain_level)
+	phen_sus_days_spin.set_value_no_signal(w.sustain_days)
+	phen_release_spin.set_value_no_signal(w.release)
+	_form_syncing = false
+
+
+func _phen_set_life(key: String, v: float) -> void:
+	var e := _current_phen()
+	if _form_syncing or e.is_empty():
+		return
+	if not e.has("life") or typeof(e["life"]) != TYPE_DICTIONARY:
+		e["life"] = {"attack": 0.5, "decay": 1.0, "sustain_level": 0.6, "sustain_days": 3.0, "release": 2.0}
+	e["life"][key] = v
+	_sync_adsr_widget(e["life"])
 
 
 func _phen_set(key: String, v) -> void:

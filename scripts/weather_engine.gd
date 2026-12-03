@@ -57,6 +57,8 @@ var seed_same := true # 分区与种子同一历法（免 doy 换算）
 var match_ok := true  # 城市按 CSV 月数匹配中核历的结果（false = 状态行报错，公历兜底）
 var match_msg := ""
 var core_id := ""     # 世界气候中核历 id（诊断显示）
+var phenomena: Array = []   # 世界现象定义（M2：过境实体；空 = 现状行为）
+var _inst_cache := {}  # 绝对年首日 -> 实例数组（M2）
 var _month_cache := {}  # "y|entry" -> month_report
 
 
@@ -77,6 +79,7 @@ func _init(climate_data: ClimateData = null, world_id := "", world := {}, city :
 	match_ok = bool(frame.get("match_ok", true))
 	match_msg = str(frame.get("match_msg", ""))
 	core_id = str(frame.get("core_id", ""))
+	phenomena = frame.get("phenomena", []) if typeof(frame.get("phenomena", null)) == TYPE_ARRAY else []
 
 
 func _cal_valid() -> bool:
@@ -86,6 +89,27 @@ func _cal_valid() -> bool:
 ## 该 entry 的气候列：历法轨道=climate_column（插入月继承 after 月，批复 1）；公历兜底=月序本身。
 func _col(entry: Dictionary) -> int:
 	return part_col(str(entry.id), int(entry.mi))
+
+
+## ADSR 包络纯函数（现象实现案 §六-2；AdsrEnvelope 组件同源实现）：
+## t=出生后已过天数；分段 A 0→1 / D 1→S / 延音 S / R S→0（分段线性，v1）。
+static func adsr_value(t: float, life_days: float, a: float, d: float,
+		s_lvl: float, s_days: float, r: float) -> float:
+	var sus_start := maxf(0.1, a)
+	var dec_end := sus_start + maxf(0.1, d)
+	var rel_start := maxf(dec_end + maxf(0.1, s_days), life_days - maxf(0.1, r))
+	if t <= 0.0:
+		return 0.0
+	if t < sus_start:
+		return clampf(t / sus_start, 0.0, 1.0)
+	if t < dec_end:
+		return lerpf(1.0, clampf(s_lvl, 0.0, 1.0), clampf((t - sus_start) / maxf(0.01, d), 0.0, 1.0))
+	if t < rel_start:
+		return clampf(s_lvl, 0.0, 1.0)
+	if t < maxf(life_days, rel_start + 0.01):
+		return lerpf(clampf(s_lvl, 0.0, 1.0), 0.0,
+				clampf((t - rel_start) / maxf(0.01, r), 0.0, 1.0))
+	return 0.0
 
 
 ## 主界面月面板/逐日路由用的分区气候列。
@@ -119,6 +143,194 @@ func _abs_unix_day(year: int, entry: Dictionary, d: int) -> int:
 
 func _day_number(year: int, entry: Dictionary, d: int) -> int:
 	return _abs_unix_day(year, entry, d)
+
+
+# ———————— 现象实体（M2；过境触发替代月频率向量——批复 §六-1）————————
+
+## 当年绝对年首日（分区历法口径的种子绝对日）。
+func _year_abs_start(year: int) -> int:
+	return _abs_unix_day(year, _first_entry(year), 1)
+
+
+## 该年该现象的实例数组（缓存键=绝对年首日+现象下标）。
+func _instances_for(year: int, phen: Dictionary, pidx: int) -> Array:
+	var y_abs := _year_abs_start(year)
+	var key := "%d|%d" % [y_abs, pidx]
+	if _inst_cache.has(key):
+		return _inst_cache[key]
+	var out: Array = []
+	var origin: Dictionary = phen.get("origin", {})
+	var p := clampf(float(origin.get("p_per_day", 0.0)), 0.0, 1.0)
+	var season: Array = origin.get("season", [1, 12])
+	var sa := int(season[0]) if season.size() > 0 else 1
+	var sb := int(season[1]) if season.size() > 1 else 12
+	var rng := WorldRng.rng_from_seed(hash("%s|%d|%s" % [world_id, y_abs, str(phen.get("id", pidx))]))
+	var dur: Array = phen.get("duration_hours", [48.0, 96.0])
+	var dmin := float(dur[0]) if dur.size() > 0 else 48.0
+	var dmax := float(dur[1]) if dur.size() > 1 else 96.0
+	var kf_src: Array = phen.get("path_keyframes", [])
+	var kf: Array = []
+	for kff in kf_src:
+		kf.append({"t": float(kff.get("t", 0.0)), "x": float(kff.get("x", 0.0)),
+				"y": float(kff.get("y", 0.0))})
+	kf.sort_custom(func(a, b): return float(a.t) < float(b.t))
+	var guard := 0
+	for d in range(1, 400):
+		guard += 1
+		if guard > 400:
+			break
+		var m := ((d - 1) % 12) + 1  # 近似月序（季窗口径）
+		if m < mini(sa, sb) or m > maxi(sa, sb):
+			continue
+		if d > _days_in_year_total():
+			break
+		if rng.randf() >= p:
+			continue
+		# 出生：日序 d（年内近似序）→ 绝对日；参数区间抽样
+		var birth := y_abs + d - 1
+		var life_days := maxf(0.5, rng.randf_range(dmin, dmax) / 24.0)
+		var lat := rng.randf_range(
+				float(origin.get("lat_min", -30.0)), float(origin.get("lat_max", 30.0)))
+		var inst := {
+			"phen": phen, "birth": birth, "life": life_days, "lat0": lat,
+			"lon0": _spawn_long(rng), "kf": kf,
+			"seed": hash("%s|%d|%s" % [world_id, birth, str(phen.get("id", pidx))]),
+		}
+		out.append(inst)
+		if out.size() >= 60:
+			break
+	_inst_cache[key] = out
+	return out
+
+
+func _days_in_year_total() -> int:
+	return 366
+
+
+## 出生经度：世界地图经度窗（无图则全局）。
+func _spawn_long(rng: RandomNumberGenerator) -> float:
+	var mp: Dictionary = world.get("map", {}) if not world.is_empty() else {}
+	if mp.has("lon_span") and float(mp.get("lon_span", 0.0)) > 0.0:
+		var center := float(mp.get("center_long", 0.0))
+		var span := float(mp["lon_span"])
+		return rng.randf_range(center - span * 0.5, center + span * 0.5)
+	return rng.randf_range(-180.0, 180.0)
+
+
+## 关键帧插值（t=生命分数 0..1；x/y 归一化 → 世界经纬窗）。无关键帧 = 静止于出生点。
+func _instance_pos(inst: Dictionary, t: float) -> Dictionary:
+	var lat := float(inst.get("lat0", 0.0))
+	var lon := float(inst.get("lon0", 0.0))
+	var kf: Array = inst.get("kf", [])
+	if kf.is_empty():
+		return {"lat": lat, "long": lon, "heading": 0.0}
+	var tt := clampf(t, 0.0, 1.0)
+	var mp: Dictionary = world.get("map", {}) if not world.is_empty() else {}
+	var lat_top := float(mp.get("lat_top", 90.0)) if mp.has("lat_top") else 90.0
+	var lat_bot := float(mp.get("lat_bottom", -90.0)) if mp.has("lat_bottom") else -90.0
+	var lon_span := float(mp.get("lon_span", 360.0)) if mp.has("lon_span") else 360.0
+	var lon_c := float(mp.get("center_long", 0.0)) if mp.has("center_long") else 0.0
+	var px := 0.0
+	var py := 0.0
+	if tt <= float(kf[0].t):
+		px = float(kf[0].x)
+		py = float(kf[0].y)
+	elif tt >= float(kf[kf.size() - 1].t):
+		px = float(kf[kf.size() - 1].x)
+		py = float(kf[kf.size() - 1].y)
+	else:
+		for k in range(1, kf.size()):
+			if tt <= float(kf[k].t):
+				var t0 := float(kf[k - 1].t)
+				var t1 := float(kf[k].t)
+				var f := (tt - t0) / maxf(0.0001, t1 - t0)
+				px = lerpf(float(kf[k - 1].x), float(kf[k].x), f)
+				py = lerpf(float(kf[k - 1].y), float(kf[k].y), f)
+				break
+	lon = px * lon_span + lon_c - lon_span * 0.5
+	lat = lat_top - py * (lat_top - lat_bot)
+	return {"lat": lat, "long": lon, "heading": 0.0}
+
+
+## 城市-日包络权重（M2）：Σ(过境实例)——ADSR × 高斯模糊（城市 phen_smoothing）
+## × 椭圆覆盖 × 城市倍乘。返回该日各维的合成权重包。
+func _phen_day_field(year: int, col: int, days: int, phen_ids: PackedStringArray) -> Dictionary:
+	var out := {
+		"gate": PackedFloat64Array(), "th": PackedFloat64Array(),
+		"tl": PackedFloat64Array(), "cloud": PackedFloat64Array(),
+	}
+	for d in days:
+		out["gate"].append(1.0)
+		out["th"].append(0.0)
+		out["tl"].append(0.0)
+		out["cloud"].append(0.0)
+	if phenomena.is_empty() or climate == null:
+		return out
+	var y_abs := _year_abs_start(year)
+	var sigma := maxf(0.0, float(city.get("phen_smoothing", 0.0)))
+	var c_lat := float(city.get("lati", 0.0))
+	var c_long := float(city.get("long", 0.0))
+	var insts: Array = []
+	for pi in phenomena.size():
+		insts.append_array(_instances_for(year, phenomena[pi], pi))
+	for inst_v in insts:
+		var inst: Dictionary = inst_v
+		var phen: Dictionary = inst["phen"]
+		var pid := str(phen.get("id", ""))
+		var rules: Dictionary = phen.get("rules", {})
+		var shape: Dictionary = phen.get("shape", {})
+		var axes: Array = shape.get("axes_km", [1000.0, 400.0])
+		var ax := maxf(1.0, float(axes[0]) if axes.size() > 0 else 1000.0) * 0.5
+		var by := maxf(1.0, float(axes[1]) if axes.size() > 1 else 400.0) * 0.5
+		var sens := climate.phen_sensitivity(pid, col)
+		if sens <= 0.0:
+			continue
+		var life: Dictionary = phen.get("life", {})
+		var a := float(life.get("attack", 0.5))
+		var dcy := float(life.get("decay", 1.0))
+		var s_lvl := clampf(float(life.get("sustain_level", 0.6)), 0.0, 1.0)
+		var s_days := float(life.get("sustain_days", 3.0))
+		var r := float(life.get("release", 2.0))
+		var life_days := float(inst["life"])
+		# 城市逐日权重（含高斯模糊：对包络做 σ=phen_smoothing 的核平均）
+		for d in days:
+			var abs_d := y_abs + d - 1
+			var t := float(abs_d) - float(inst["birth"])
+			var w_raw := 0.0
+			var w_sum := 0.0
+			var g_sum := 0.0
+			var ker := int(ceil(sigma * 2.0)) + 1
+			for k in range(-ker, ker + 1):
+				var tt := t - float(k)
+				if tt < 0.0 or tt > life_days:
+					continue
+				var ev := adsr_value(tt, life_days, a, dcy, s_lvl, s_days, r)
+				var gk := 1.0
+				if sigma > 0.01:
+					gk = exp(-0.5 * float(k * k) / (sigma * sigma))
+				w_raw += ev * gk
+				w_sum += gk
+			if w_sum > 0.0:
+				w_raw /= w_sum
+			if w_raw <= 0.003:
+				continue
+			# 覆盖判定：实例当日位置（关键帧插值）与城市的椭圆距离（km）
+			var frac := clampf(t / maxf(0.1, life_days), 0.0, 1.0)
+			var pos := _instance_pos(inst, frac)
+			var dlat := c_lat - float(pos.lat)
+			var dlong := wrapf(c_long - float(pos.long), -180.0, 180.0)
+			var dx := dlong * 111.32 * cos(deg_to_rad(0.5 * (c_lat + float(pos.lat))))
+			var dy := dlat * 110.57
+			var inside := (dx * dx) / (ax * ax) + (dy * dy) / (by * by) <= 1.0
+			if not inside:
+				continue
+			var w := w_raw * sens
+			var gi := d - 1
+			out["gate"][gi] *= clampf(1.0 + float(rules.get("rain_bias", 0.0)) * w, 0.05, 8.0)
+			out["th"][gi] += float(rules.get("temp_high", 0.0)) * w
+			out["tl"][gi] += float(rules.get("temp_low", 0.0)) * w
+			out["cloud"][gi] += float(rules.get("cloud", 0.0)) * w
+	return out
 
 
 ## 三层种子：全部由绝对公历日直构（年键=该伪公历年首日的绝对日）。
@@ -222,18 +434,34 @@ func _generate_month(year: int, month: int, entry: Dictionary) -> Dictionary:
 	var smoothing := clampf(_worldf("month_smoothing", 0.5), 0.0, 1.0)
 	var reconcile := clampf(_worldf("monthly_total_strength", 0.0), 0.0, 1.0)
 
-	# —— 1. 雨日布局（raint 锁定；月度种子洗牌；M2 起由门限机制接替）——
+	# —— 1. 雨日布局（M2 门限机制，批复 §六-3：潜在量+门限两段式，替代锁定+洗牌）——
 	var col := _col(entry)
-	var rain_target := clampi(roundi(_col_value_or("rain_days", col, 0.0)), 0, days)
-	var order := range(days)
-	for i in range(days - 1, 0, -1):
-		var j := rng_month.randi_range(0, i)
-		var tmp: int = order[i]
-		order[i] = order[j]
-		order[j] = tmp
+	var phen_field: Dictionary = _phen_day_field(year, col, days, climate.phen_ids())
+	var raint_v := _col_value_or("rain_days", col, NAN)
 	var rain_set := {}
-	for i in rain_target:
-		rain_set[order[i] + 1] = true
+	var tau_mean := 0.0
+	var has_gate := not is_nan(raint_v) and raint_v > 0.0
+	if has_gate:
+		var tau0 := clampf(raint_v / float(days), 0.01, 0.9)
+		var acc := 0.0
+		for d in days:
+			var td := clampf(tau0 * float(phen_field["gate"][d - 1]), 0.01, 0.95)
+			phen_field["gate"][d - 1] = td
+			acc += td
+		tau_mean = acc / float(days)
+	var rain_target := 0
+	if not has_gate:
+		# 兼容：无 raint 列 → 沿用旧锁路（当 0 雨日处理）
+		rain_target = 0
+	var order := range(days)
+	if not has_gate:
+		for i in range(days - 1, 0, -1):
+			var j := rng_month.randi_range(0, i)
+			var tmp: int = order[i]
+			order[i] = order[j]
+			order[j] = tmp
+		for i in rain_target:
+			rain_set[order[i] + 1] = true
 
 	# —— 月尺度气候目标（col 先于此处确定——年平面按气候列取当年该月异常）——
 	var year_temp_a: float = year_temps[clampi(col - 1, 0, 11)]
@@ -255,9 +483,22 @@ func _generate_month(year: int, month: int, entry: Dictionary) -> Dictionary:
 	var mod_roll := {}
 	var wind_roll := {}
 	var wind_base := _wind_base()
+	var latent_bar := 0.0
+	if has_gate:
+		latent_bar = rmean_total / maxf(0.01, tau_mean * float(days))  # 账本自平衡（§六-3 恒等式）
 	for d in range(1, days + 1):
 		var rng_d := WorldRng.rng_from_seed(_day_seeds(year, entry, d).day_seed)
-		raw_mm[d] = rng_d.randf_range(0.2, 8.0) if rain_set.has(d) else 0.0
+		if has_gate:
+			var tau_d: float = phen_field["gate"][d - 1]
+			var latent: float = maxf(0.0, latent_bar * (1.0 + 0.5
+					* WorldRng.smooth_day_noise(world_id, _day_number(year, entry, d))))
+			if rng_d.randf() < tau_d:
+				rain_set[d] = true
+				raw_mm[d] = latent
+			else:
+				raw_mm[d] = 0.0
+		else:
+			raw_mm[d] = rng_d.randf_range(0.2, 8.0) if rain_set.has(d) else 0.0
 		raw_a[d] = rng_d.randfn(0.0, sigma)
 		sky_roll[d] = rng_d.randf()
 		snow_roll[d] = rng_d.randf()
@@ -279,7 +520,8 @@ func _generate_month(year: int, month: int, entry: Dictionary) -> Dictionary:
 		final_a[d] += anomaly_shift
 
 	# —— 降水量对账：独立量 → rmean 总量分配，按 reconcile 插值 ——
-	if rain_target > 0 and reconcile > 0.0:
+	# （门限机制下跳过：恒等式已保证总量，对账会破坏 L 分布）
+	if rain_target > 0 and reconcile > 0.0 and not has_gate:
 		var wsum := 0.0
 		var weights := {}
 		for d in rain_set:
@@ -294,8 +536,10 @@ func _generate_month(year: int, month: int, entry: Dictionary) -> Dictionary:
 	var day_entries := []
 	for d in range(1, days + 1):
 		var anomaly: float = final_a[d]
-		var high := _blend_entry("high_temp", entry, d, year) + base_offset + anomaly
-		var low := _blend_entry("low_temp", entry, d, year) + base_offset + anomaly
+		var high := _blend_entry("high_temp", entry, d, year) + base_offset + anomaly \
+				+ float(phen_field["th"][d - 1])
+		var low := _blend_entry("low_temp", entry, d, year) + base_offset + anomaly \
+				+ float(phen_field["tl"][d - 1])
 		var is_rain: bool = rain_set.has(d)
 		var sky := SkyKind.RAINY
 		var snow := false
@@ -303,7 +547,8 @@ func _generate_month(year: int, month: int, entry: Dictionary) -> Dictionary:
 		if not is_rain:
 			# 晴概率 = 日照标定 − 云量面偏置（云面高处更难晴）
 			var p_sunny := clampf((_blend_entry("sunshine", entry, d, year) / float(days)
-					- SUNNY_BASE) / SUNNY_DIV - _cloud_bias(), SUNNY_MIN, SUNNY_MAX)
+					- SUNNY_BASE) / SUNNY_DIV - _cloud_bias()
+					- float(phen_field["cloud"][d - 1]), SUNNY_MIN, SUNNY_MAX)
 			sky = SkyKind.SUNNY if sky_roll[d] < p_sunny else SkyKind.CLOUDY
 		else:
 			# 冷期雨日按 snow_days/raint 比例转雪
@@ -337,10 +582,13 @@ func _generate_month(year: int, month: int, entry: Dictionary) -> Dictionary:
 			"high": high, "low": low, "rh": rh, "wind": wind, "anomaly": anomaly,
 		})
 
+	var rain_count := 0
+	for d in rain_set:
+		rain_count += 1
 	return {
 		"days": days,
-		"rain_target": rain_target,
-		"rain_prob": float(rain_target) / float(days) if days > 0 else 0.0,
+		"rain_target": rain_count,
+		"rain_prob": float(rain_count) / float(days) if days > 0 else 0.0,
 		"precip_total": rmean_total,
 		"year_temp_a": year_temp_a,
 		"month_temp_a": month_temp_a,
