@@ -389,7 +389,6 @@ ui:
   资源库：全部实体的属性与引用情况；分组标记存 Worlds/<世界>.resources.json；✎ 重命名引用同步；🗑 仅无引用实体可删（伪公历不可删）。: Resource library: properties & references of every entity; tags live in Worlds/<world>.resources.json; ✎ rename syncs references; 🗑 only unreferenced entities can be deleted (the pseudo-Gregorian base cannot).
   分组标记: group tags
   仅无引用的实体可删除: only unreferenced entities can be deleted
-  ［气候基准］: [climate base]
   「%s」分组标记已保存: Group tags of '%s' saved
   已删除 %s（无引用实体）: Deleted %s (unreferenced entity)
   「%s」仍被引用——先解除引用（见引用列）再删除: '%s' is still referenced — remove references (see refs column) before deleting
@@ -506,3 +505,5 @@ ui:
   目标现象 id（逗号分隔）: Target phenomenon ids (comma-separated)
   path（SVG d；M/L/C/Z；闭合=区域）: path (SVG d; M/L/C/Z; closed = region)
   power JSON（按 kind）: power JSON (by kind)
+  ［世界锚定历］: [World anchor]
+  ［世界中核历］: [World core]

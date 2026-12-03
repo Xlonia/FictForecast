@@ -170,12 +170,19 @@ func _instances_for(year: int, phen: Dictionary, pidx: int) -> Array:
 	var dur: Array = phen.get("duration_hours", [48.0, 96.0])
 	var dmin := float(dur[0]) if dur.size() > 0 else 48.0
 	var dmax := float(dur[1]) if dur.size() > 1 else 96.0
-	var kf_src: Array = phen.get("path_keyframes", [])
-	var kf: Array = []
-	for kff in kf_src:
-		kf.append({"t": float(kff.get("t", 0.0)), "x": float(kff.get("x", 0.0)),
-				"y": float(kff.get("y", 0.0))})
-	kf.sort_custom(func(a, b): return float(a.t) < float(b.t))
+	# 路线 v2（批复：纯空间贝塞尔+固定速度+多路径加权标号；关键帧 t 弃用按弧长参数化）
+	var routes: Array = []
+	for r in phen.get("routes", []):
+		if typeof(r) == TYPE_DICTIONARY:
+			routes.append({"pts": _parse_path_pts(str(r.get("d", "")))["pts"],
+					"weight": maxf(0.0, float(r.get("weight", 1.0)))})
+	if routes.is_empty():
+		var kf_src: Array = phen.get("path_keyframes", [])
+		if kf_src.size() >= 2:
+			var pts0 := PackedVector2Array()
+			for kff in kf_src:
+				pts0.append(Vector2(float(kff.get("x", 0.0)), float(kff.get("y", 0.0))))
+			routes.append({"pts": pts0, "weight": 1.0})
 	var guard := 0
 	for d in range(1, 400):
 		guard += 1
@@ -193,9 +200,17 @@ func _instances_for(year: int, phen: Dictionary, pidx: int) -> Array:
 		var life_days := maxf(0.5, rng.randf_range(dmin, dmax) / 24.0)
 		var lat := rng.randf_range(
 				float(origin.get("lat_min", -30.0)), float(origin.get("lat_max", 30.0)))
+		var route := _pick_route(routes, rng)
+		var spawn_pos := _route_pos(route, 0.0)
+		var lat0: float = spawn_pos.lat
+		var lon0: float = spawn_pos.long
+		if (route.get("pts", PackedVector2Array()) as PackedVector2Array).is_empty():
+			lat0 = lat  # 无路线：出生纬度区间
+			lon0 = _spawn_long(rng)
 		var inst := {
-			"phen": phen, "birth": birth, "life": life_days, "lat0": lat,
-			"lon0": _spawn_long(rng), "kf": kf,
+			"phen": phen, "birth": birth, "life": life_days, "route": route,
+			"travel": 0.0,
+			"lat0": lat0, "lon0": lon0,
 			"seed": hash("%s|%d|%s" % [world_id, birth, str(phen.get("id", pidx))]),
 		}
 		out.append(inst)
@@ -220,38 +235,97 @@ func _spawn_long(rng: RandomNumberGenerator) -> float:
 
 
 ## 关键帧插值（t=生命分数 0..1；x/y 归一化 → 世界经纬窗）。无关键帧 = 静止于出生点。
-func _instance_pos(inst: Dictionary, t: float) -> Dictionary:
-	var lat := float(inst.get("lat0", 0.0))
-	var lon := float(inst.get("lon0", 0.0))
-	var kf: Array = inst.get("kf", [])
-	if kf.is_empty():
-		return {"lat": lat, "long": lon, "heading": 0.0}
-	var tt := clampf(t, 0.0, 1.0)
+## 加权抽路线（批复：多条路径线加权标号）。
+func _pick_route(routes: Array, rng: RandomNumberGenerator) -> Dictionary:
+	if routes.is_empty():
+		return {"pts": PackedVector2Array(), "weight": 1.0}
+	var total := 0.0
+	for r in routes:
+		total += float(r["weight"])
+	if total <= 0.0:
+		return routes[0]
+	var roll := rng.randf() * total
+	for r in routes:
+		roll -= float(r["weight"])
+		if roll <= 0.0:
+			return r
+	return routes[routes.size() - 1]
+
+
+## 归一化点(0..1) → 世界经纬（世界地图窗）。
+func _norm_to_ll(x: float, y: float) -> Vector2:
 	var mp: Dictionary = world.get("map", {}) if not world.is_empty() else {}
 	var lat_top := float(mp.get("lat_top", 90.0)) if mp.has("lat_top") else 90.0
 	var lat_bot := float(mp.get("lat_bottom", -90.0)) if mp.has("lat_bottom") else -90.0
 	var lon_span := float(mp.get("lon_span", 360.0)) if mp.has("lon_span") else 360.0
 	var lon_c := float(mp.get("center_long", 0.0)) if mp.has("center_long") else 0.0
-	var px := 0.0
-	var py := 0.0
-	if tt <= float(kf[0].t):
-		px = float(kf[0].x)
-		py = float(kf[0].y)
-	elif tt >= float(kf[kf.size() - 1].t):
-		px = float(kf[kf.size() - 1].x)
-		py = float(kf[kf.size() - 1].y)
-	else:
-		for k in range(1, kf.size()):
-			if tt <= float(kf[k].t):
-				var t0 := float(kf[k - 1].t)
-				var t1 := float(kf[k].t)
-				var f := (tt - t0) / maxf(0.0001, t1 - t0)
-				px = lerpf(float(kf[k - 1].x), float(kf[k].x), f)
-				py = lerpf(float(kf[k - 1].y), float(kf[k].y), f)
-				break
-	lon = px * lon_span + lon_c - lon_span * 0.5
-	lat = lat_top - py * (lat_top - lat_bot)
-	return {"lat": lat, "long": lon, "heading": 0.0}
+	return Vector2(x * lon_span + lon_c - lon_span * 0.5, lat_top - y * (lat_top - lat_bot))
+
+
+## 路线总弧长（km，经地图窗换算）。
+func _route_len_km(route: Dictionary) -> float:
+	var pts: PackedVector2Array = route.get("pts", PackedVector2Array())
+	var total := 0.0
+	for k in range(1, pts.size()):
+		var a: Vector2 = _norm_to_ll(pts[k - 1].x, pts[k - 1].y)
+		var b: Vector2 = _norm_to_ll(pts[k].x, pts[k].y)
+		total += a.distance_to(b) * 111.32
+	return total
+
+
+## 沿线按弧长取点（km）；返回 {lat, long, heading}。
+func _route_pos(route: Dictionary, travel_km: float) -> Dictionary:
+	var pts: PackedVector2Array = route.get("pts", PackedVector2Array())
+	if pts.is_empty():
+		return {"lat": 0.0, "long": 0.0, "heading": 0.0}
+	var travel := maxf(0.0, travel_km)
+	for k in range(1, pts.size()):
+		var a: Vector2 = _norm_to_ll(pts[k - 1].x, pts[k - 1].y)
+		var b: Vector2 = _norm_to_ll(pts[k].x, pts[k].y)
+		var seg := a.distance_to(b) * 111.32
+		if travel <= seg:
+			var f := travel / maxf(0.01, seg)
+			var p := a.lerp(b, f)
+			return {"lat": p.y, "long": p.x, "heading": rad_to_deg(a.angle_to_point(b))}
+		travel -= seg
+	var last := _norm_to_ll(pts[pts.size() - 1].x, pts[pts.size() - 1].y)
+	return {"lat": last.y, "long": last.x, "heading": 0.0}
+
+
+## 实例位置（已行进弧长 + 因子位移）。
+func _instance_pos(inst: Dictionary, t: float) -> Dictionary:
+	var route: Dictionary = inst.get("route", {"pts": PackedVector2Array(), "weight": 1.0})
+	if (route.get("pts", PackedVector2Array()) as PackedVector2Array).is_empty():
+		return {"lat": float(inst.get("lat0", 0.0)), "long": float(inst.get("lon0", 0.0)),
+				"heading": 0.0}
+	var pos := _route_pos(route, float(inst.get("travel", 0.0)))
+	if inst.has("pos_off"):
+		var off: Vector2 = inst["pos_off"]
+		pos.lat += off.y
+		pos.long += off.x
+	return pos
+
+
+## 实例第 di 天的位置（因子积分表驱动）。
+func _instance_pos_at(inst: Dictionary, di: int) -> Dictionary:
+	var route: Dictionary = inst.get("route", {"pts": PackedVector2Array(), "weight": 1.0})
+	var daily: Array = inst.get("daily", [])
+	var travel := 0.0
+	var off := Vector2.ZERO
+	if daily.size() > 0:
+		var i := clampi(di, 0, daily.size() - 1)
+		travel = float(daily[i].travel)
+		off = daily[i].off
+	var pos := _route_pos(route, travel)
+	pos.lat += off.y
+	pos.long += off.x
+	return pos
+
+
+## 空路线（静止团块）位置 = 出生点 + 位移（批L 修复：不再落 (0,0)）。
+func _instance_pos_static(inst: Dictionary, off: Vector2) -> Dictionary:
+	return {"lat": float(inst.get("lat0", 0.0)) + off.y,
+			"long": float(inst.get("lon0", 0.0)) + off.x, "heading": 0.0}
 
 
 ## SVG path 子集解析（M/L/C/Z，绝对坐标）→ 折线点列；返回 {pts, closed}。C 三次贝塞尔按 8 段采样。
@@ -343,7 +417,9 @@ func _apply_factors(year: int, insts: Array) -> void:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = hash("%s|%d|%s" % [world_id, int(inst["birth"]), "fac"])
 		var life_days := float(inst["life"])
-		var t_int := 0.0
+		var spd_km_day := clampf(float(inst["phen"].get("speed_kmh", 10.0)), 0.0, 3000.0) * 24.0
+		var route_len := _route_len_km(inst.get("route", {"pts": PackedVector2Array(), "weight": 1.0}))
+		var travel := 0.0
 		var off := Vector2.ZERO
 		var scale_mul := 1.0
 		var dead_day := -1
@@ -369,9 +445,10 @@ func _apply_factors(year: int, insts: Array) -> void:
 				var pts: PackedVector2Array = sh["pts"]
 				if pts.is_empty():
 					continue
-				# 因子形状=世界坐标（度）；实例当日中心
-				var t_frac := clampf(t_int / maxf(0.1, life_days), 0.0, 1.0)
-				var pos := _instance_pos(inst, t_frac)
+				# 因子形状=世界坐标（度）；实例当日中心 = 路线行进 + 已积位移
+				var pos := _instance_pos_at(inst, day)
+				if (inst.get("route", {"pts": PackedVector2Array()})["pts"] as PackedVector2Array).is_empty():
+					pos = _instance_pos_static(inst, off)
 				var center := Vector2(float(pos.long), float(pos.lat))
 				var stroke := float(f.get("shape", {}).get("stroke_deg", 1.0))
 				var inside := _pt_in_poly(center, pts) if sh["closed"] \
@@ -380,8 +457,7 @@ func _apply_factors(year: int, insts: Array) -> void:
 				var crossed := false
 				if not sh["closed"] and not bool(inst.get(latched_key, false)):
 					# 开放形状：日行进线段与折线相交即触发（前后两采样点连线）
-					var t2 := clampf(t_int + 1.0 / maxf(0.1, life_days), 0.0, 1.0)
-					var pos2 := _instance_pos(inst, t2)
+					var pos2 := _instance_pos_at(inst, day + 1)
 					var seg_a := center
 					var seg_b := Vector2(float(pos2.long), float(pos2.lat))
 					for k in range(1, pts.size()):
@@ -429,9 +505,9 @@ func _apply_factors(year: int, insts: Array) -> void:
 			# 拖拽闩锁期：叠加位移矢量
 			if inst.has("drag_vec") and day <= int(inst.get("drag_until", -1)):
 				drag_add += inst["drag_vec"]
-			t_int += speed_mul
 			off += drag_add
-			daily.append({"t": t_int, "off": off, "scale": scale_mul})
+			travel = minf(travel + spd_km_day * speed_mul, route_len)
+			daily.append({"travel": travel, "off": off, "scale": scale_mul})
 			day += 1
 			if dead_day > 0 and day >= dead_day:
 				break
@@ -539,20 +615,23 @@ func _phen_day_field(year: int, col: int, days: int, phen_ids: PackedStringArray
 				w_raw /= w_sum
 			if w_raw <= 0.003:
 				continue
-			# 覆盖判定：实例当日位置（关键帧插值）与城市的椭圆距离（km）
-			var tt_int := t
+			# 覆盖判定：实例当日位置（路线行进积分）与城市的椭圆距离（km）
 			var off := Vector2.ZERO
 			var scl := 1.0
+			var travel_d := 0.0
 			var daily: Array = inst.get("daily", [])
 			if daily.size() > 0:
-				var di := clampi(int(t), 0, daily.size() - 1)
-				tt_int = float(daily[di].t)
+				var di := clampi(int(t) - 1, 0, daily.size() - 1)
+				travel_d = float(daily[di].travel)
 				off = daily[di].off
 				scl = float(daily[di].scale)
-			var frac := clampf(tt_int / maxf(0.1, life_days), 0.0, 1.0)
-			var pos := _instance_pos(inst, frac)
-			var pos_lat := float(pos.lat) + off.y
-			var pos_long := float(pos.long) + off.x
+			var pos: Dictionary
+			if (inst.get("route", {"pts": PackedVector2Array()})["pts"] as PackedVector2Array).is_empty():
+				pos = _instance_pos_static(inst, off)
+			else:
+				pos = _instance_pos_at(inst, int(t) - 1)
+			var pos_lat := float(pos.lat)
+			var pos_long := float(pos.long)
 			var dlat := c_lat - pos_lat
 			var dlong := wrapf(c_long - pos_long, -180.0, 180.0)
 			var dx := dlong * 111.32 * cos(deg_to_rad(0.5 * (c_lat + pos_lat)))
