@@ -1413,6 +1413,27 @@ max_value = 120.0
 step = 0.1
 value = 2.0
 
+[node name="GeoFactorSection" type="VBoxContainer" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="GFTitle" type="Label" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/GeoFactorSection"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "地理因子（修饰/伸缩/点缓冲/点拖拽）——山脉湖泊大洋的气象修正；power/rand 为 JSON：修饰={thigh,tlow,cloud}，伸缩={scale_mul}，点缓冲={speed_mul,intercept}，点拖拽={drag_heading,drag_speed,drag_days}；接替因子 0.0.3"
+
+[node name="GFRows" type="VBoxContainer" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/GeoFactorSection"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="GFAddBtn" type="Button" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/GeoFactorSection"]
+layout_mode = 2
+text = "＋ 添加地理因子"
+
+[node name="GFSaveBtn" type="Button" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/GeoFactorSection"]
+layout_mode = 2
+text = "保存地理因子"
+
 [node name="RelSection" type="VBoxContainer" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm"]
 layout_mode = 2
 theme_override_constants/separation = 4

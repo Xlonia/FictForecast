@@ -491,3 +491,18 @@ ui:
   城市 CSV——逐月气候表直接编辑（键行 = 语义键；保存写回原 CSV 文件）: City CSV - edit the monthly climate table directly (rows = semantic keys; saving writes back the original CSV file)
   ＋ 添加键行: ＋ Add key row
   保存 CSV: Save CSV
+  地理因子（修饰/伸缩/点缓冲/点拖拽）——山脉湖泊大洋的气象修正；power/rand 为 JSON：修饰={thigh,tlow,cloud}，伸缩={scale_mul}，点缓冲={speed_mul,intercept}，点拖拽={drag_heading,drag_speed,drag_days}；接替因子 0.0.3: Geo factors (modify/scale/buffer/drag) - weather corrections by mountains/lakes/oceans; power/rand are JSON: modify={thigh,tlow,cloud}, scale={scale_mul}, buffer={speed_mul,intercept}, drag={drag_heading,drag_speed,drag_days}; succession 0.0.3
+  ＋ 添加地理因子: ＋ Add geo factor
+  保存地理因子: Save geo factors
+  孤立城市：「%s」的 %d 月 CSV 在世界「%s」没有匹配的气候中核历——拒绝保存改属: Orphan city: '%s' has a %d-month CSV with no matching climate core in world '%s' - world reassignment save refused
+  已保存 %s.phenofactors.json（主程序「重新加载」后生效）: Saved %s.phenofactors.json (takes effect after Reload in the main app)
+  地理因子保存失败（形状防御拒绝）: Geo factor save failed (shape guard refused)
+  没有选中世界: No world selected
+  修饰: Modify
+  伸缩: Scale
+  点缓冲: Buffer
+  点拖拽: Drag
+  接替(0.0.3): Succession (0.0.3)
+  目标现象 id（逗号分隔）: Target phenomenon ids (comma-separated)
+  path（SVG d；M/L/C/Z；闭合=区域）: path (SVG d; M/L/C/Z; closed = region)
+  power JSON（按 kind）: power JSON (by kind)

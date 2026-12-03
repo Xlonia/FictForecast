@@ -58,6 +58,7 @@ var match_ok := true  # 城市按 CSV 月数匹配中核历的结果（false = �
 var match_msg := ""
 var core_id := ""     # 世界气候中核历 id（诊断显示）
 var phenomena: Array = []   # 世界现象定义（M2：过境实体；空 = 现状行为）
+var factors: Array = []     # 地理因子（M4：修饰/伸缩/点缓冲/点拖拽；接替 0.0.3）
 var _inst_cache := {}  # 绝对年首日 -> 实例数组（M2）
 var _month_cache := {}  # "y|entry" -> month_report
 
@@ -80,6 +81,7 @@ func _init(climate_data: ClimateData = null, world_id := "", world := {}, city :
 	match_msg = str(frame.get("match_msg", ""))
 	core_id = str(frame.get("core_id", ""))
 	phenomena = frame.get("phenomena", []) if typeof(frame.get("phenomena", null)) == TYPE_ARRAY else []
+	factors = frame.get("factors", []) if typeof(frame.get("factors", null)) == TYPE_ARRAY else []
 
 
 func _cal_valid() -> bool:
@@ -252,6 +254,227 @@ func _instance_pos(inst: Dictionary, t: float) -> Dictionary:
 	return {"lat": lat, "long": lon, "heading": 0.0}
 
 
+## SVG path 子集解析（M/L/C/Z，绝对坐标）→ 折线点列；返回 {pts, closed}。C 三次贝塞尔按 8 段采样。
+static func _parse_path_pts(d: String) -> Dictionary:
+	var pts := PackedVector2Array()
+	var closed := false
+	var cur := Vector2.ZERO
+	var tokens := d.replace(",", " ").split(" ", false)
+	var i := 0
+	var cmd := ""
+	while i < tokens.size():
+		var tk := tokens[i]
+		if tk == "M" or tk == "L" or tk == "C" or tk == "Z":
+			cmd = tk
+			i += 1
+			if cmd == "Z":
+				closed = true
+			continue
+		if cmd == "M" or cmd == "L":
+			if i + 1 < tokens.size():
+				cur = Vector2(tokens[i].to_float(), tokens[i + 1].to_float())
+				pts.append(cur)
+			i += 2
+		elif cmd == "C":
+			if i + 5 < tokens.size():
+				var p0 := cur
+				var p1 := Vector2(tokens[i].to_float(), tokens[i + 1].to_float())
+				var p2 := Vector2(tokens[i + 2].to_float(), tokens[i + 3].to_float())
+				var p3 := Vector2(tokens[i + 4].to_float(), tokens[i + 5].to_float())
+				for s in 8:
+					var u := (s + 1) / 8.0
+					var q := p0.lerp(p1, u).lerp(p1.lerp(p2, u), u)
+					cur = q.lerp(p2.lerp(p3, u), u)
+					pts.append(cur)
+			i += 6
+		else:
+			i += 1
+	return {"pts": pts, "closed": closed}
+
+
+static func _pt_in_poly(pt: Vector2, pts: PackedVector2Array) -> bool:
+	if pts.size() < 3:
+		return false
+	var inside := false
+	var j := pts.size() - 1
+	for k in pts.size():
+		var a := pts[k]
+		var b := pts[j]
+		if (a.y > pt.y) != (b.y > pt.y) and pt.x < (b.x - a.x) * (pt.y - a.y) / (b.y - a.y) + a.x:
+			inside = not inside
+		j = k
+	return inside
+
+
+static func _dist_to_polyline(pt: Vector2, pts: PackedVector2Array) -> float:
+	var best := 1e12
+	for k in range(1 if pts.size() > 1 else 0, pts.size()):
+		var a := pts[k - 1]
+		var b := pts[k]
+		var ab := b - a
+		var u := 0.0
+		if ab.length_squared() > 0.0001:
+			u = clampf((pt - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+		best = minf(best, pt.distance_to(a + ab * u))
+	return best
+
+
+## 因子随机（批复：正态/线性、逐实例）。
+static func _factor_rand(rng: RandomNumberGenerator, mode: String, strength: float) -> float:
+	if mode == "linear":
+		return rng.randf_range(1.0 - strength, 1.0 + strength)
+	return clampf(rng.randfn(1.0, maxf(0.01, strength)), 0.1, 3.0)
+
+
+## 因子结算（M4）：实例逐日积分——点缓冲改时间流速（拦截=冻结+就地收尾）、点拖拽加位移矢量、
+## 伸缩改覆盖半轴；修饰在日场中直接加维。全部逐实例随机（种子=实例×因子），确定性保持。
+func _apply_factors(year: int, insts: Array) -> void:
+	if factors.is_empty() or insts.is_empty():
+		return
+	var y_abs := _year_abs_start(year)
+	var parsed := {}
+	for f in factors:
+		var fid := str(f.get("id", ""))
+		if not parsed.has(fid):
+			var sh: Dictionary = f.get("shape", {})
+			parsed[fid] = _parse_path_pts(str(sh.get("path", "")))
+	for inst_v in insts:
+		var inst: Dictionary = inst_v
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash("%s|%d|%s" % [world_id, int(inst["birth"]), "fac"])
+		var life_days := float(inst["life"])
+		var t_int := 0.0
+		var off := Vector2.ZERO
+		var scale_mul := 1.0
+		var dead_day := -1
+		var daily: Array = []
+		var day := 0
+		while day < int(ceil(life_days)) + 1 and dead_day < 0:
+			var speed_mul := 1.0
+			var drag_add := Vector2.ZERO
+			for f in factors:
+				var fid := str(f.get("id", ""))
+				var kind := str(f.get("kind", ""))
+				var targets: Dictionary = f.get("targets", {})
+				var ids: Array = targets.get("ids", [])
+				var groups: Array = targets.get("groups", [])
+				var pid := str(inst["phen"].get("id", ""))
+				if (ids.has(pid) or groups.has(str(inst["phen"].get("group", "")))) == false:
+					continue
+				var power: Dictionary = f.get("power", {})
+				var rand_cfg: Dictionary = f.get("rand", {})
+				var fr := _factor_rand(rng, str(rand_cfg.get("mode", "normal")),
+						float(rand_cfg.get("strength", 0.3)))
+				var sh: Dictionary = parsed.get(fid, {"pts": PackedVector2Array(), "closed": false})
+				var pts: PackedVector2Array = sh["pts"]
+				if pts.is_empty():
+					continue
+				# 因子形状=世界坐标（度）；实例当日中心
+				var t_frac := clampf(t_int / maxf(0.1, life_days), 0.0, 1.0)
+				var pos := _instance_pos(inst, t_frac)
+				var center := Vector2(float(pos.long), float(pos.lat))
+				var stroke := float(f.get("shape", {}).get("stroke_deg", 1.0))
+				var inside := _pt_in_poly(center, pts) if sh["closed"] \
+						else _dist_to_polyline(center, pts) <= maxf(0.01, stroke)
+				var latched_key := "latch_" + fid
+				var crossed := false
+				if not sh["closed"] and not bool(inst.get(latched_key, false)):
+					# 开放形状：日行进线段与折线相交即触发（前后两采样点连线）
+					var t2 := clampf(t_int + 1.0 / maxf(0.1, life_days), 0.0, 1.0)
+					var pos2 := _instance_pos(inst, t2)
+					var seg_a := center
+					var seg_b := Vector2(float(pos2.long), float(pos2.lat))
+					for k in range(1, pts.size()):
+						var a := pts[k - 1]
+						var b := pts[k]
+						var ab := b - a
+						var sb := seg_b - seg_a
+						var denom := ab.x * sb.y - ab.y * sb.x
+						if absf(denom) > 0.000001:
+							var u := ((a - seg_a).x * sb.y - (a - seg_a).y * sb.x) / denom
+							var v := ((seg_a - a).x * ab.y - (seg_a - a).y * ab.x) / -denom
+							if u >= 0.0 and u <= 1.0 and v >= 0.0 and v <= 1.0:
+								crossed = true
+								break
+				match kind:
+					"buffer":
+						if sh["closed"] and inside:
+							speed_mul *= float(power.get("speed_mul", 1.0)) * fr
+							if bool(power.get("intercept", false)) and speed_mul <= 0.02:
+								dead_day = day + 1
+						elif not sh["closed"] and (inside or crossed):
+							inst[latched_key] = true
+							speed_mul *= float(power.get("speed_mul", 1.0)) * fr
+							if bool(power.get("intercept", false)) and speed_mul <= 0.02:
+								dead_day = day + 1
+					"drag":
+						var dh := float(power.get("drag_heading", 90.0))
+						var ds := float(power.get("drag_speed", 0.0)) * fr
+						var dv := Vector2(cos(deg_to_rad(dh)) * ds, sin(deg_to_rad(dh)) * ds)
+						if sh["closed"] and inside:
+							drag_add += dv
+						elif not sh["closed"] and (inside or crossed) and not bool(inst.get(latched_key, false)):
+							inst[latched_key] = true
+							inst["drag_vec"] = dv
+							inst["drag_until"] = day + int(power.get("drag_days", 3.0))
+					"scale":
+						if (sh["closed"] and inside) or (not sh["closed"] and (inside or crossed)):
+							if not bool(inst.get(latched_key + "_sc", false)):
+								inst[latched_key + "_sc"] = true
+								inst["scale_mul"] = float(power.get("scale_mul", 1.0)) * fr
+					"modify":
+						pass  # 修饰在日场（_phen_day_field）中对城市生效，不走实例
+					_:
+						pass
+			# 拖拽闩锁期：叠加位移矢量
+			if inst.has("drag_vec") and day <= int(inst.get("drag_until", -1)):
+				drag_add += inst["drag_vec"]
+			t_int += speed_mul
+			off += drag_add
+			daily.append({"t": t_int, "off": off, "scale": scale_mul})
+			day += 1
+			if dead_day > 0 and day >= dead_day:
+				break
+		inst["daily"] = daily
+		inst["scale_mul"] = scale_mul
+		if dead_day > 0:
+			inst["life"] = minf(life_days, float(dead_day) + 0.5)  # 拦截：就地快速衰减
+
+
+## 修饰因子的城市-日维度加成（M4）：静态形状覆盖城市即生效（世界坐标，不随实例运动）。
+func _phen_modify_field(year: int, col: int, days: int) -> Dictionary:
+	var out := {"th": PackedFloat64Array(), "tl": PackedFloat64Array(), "cloud": PackedFloat64Array()}
+	for d in days:
+		out["th"].append(0.0)
+		out["tl"].append(0.0)
+		out["cloud"].append(0.0)
+	if factors.is_empty() or climate == null:
+		return out
+	var c_lat := float(city.get("lati", 0.0))
+	var c_long := float(city.get("long", 0.0))
+	var center := Vector2(c_long, c_lat)
+	for f in factors:
+		if str(f.get("kind", "")) != "modify":
+			continue
+		var power: Dictionary = f.get("power", {})
+		var rand_cfg: Dictionary = f.get("rand", {})
+		var sh: Dictionary = _parse_path_pts(str(f.get("shape", {}).get("path", "")))
+		if (sh["pts"] as PackedVector2Array).is_empty():
+			continue
+		var covered: bool = _pt_in_poly(center, sh["pts"]) if sh["closed"] \
+				else _dist_to_polyline(center, sh["pts"]) <= maxf(0.01, float(f.get("shape", {}).get("stroke_deg", 1.0)))
+		if not covered:
+			continue
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash("%s|%d|%s|modify" % [world_id, col, str(f.get("id", ""))])
+		var fr := _factor_rand(rng, str(rand_cfg.get("mode", "normal")), float(rand_cfg.get("strength", 0.3)))
+		for d in days:
+			out["th"][d] += float(power.get("thigh", 0.0)) * fr
+			out["tl"][d] += float(power.get("tlow", 0.0)) * fr
+			out["cloud"][d] += float(power.get("cloud", 0.0)) * fr
+	return out
+
+
 ## 城市-日包络权重（M2）：Σ(过境实例)——ADSR × 高斯模糊（城市 phen_smoothing）
 ## × 椭圆覆盖 × 城市倍乘。返回该日各维的合成权重包。
 func _phen_day_field(year: int, col: int, days: int, phen_ids: PackedStringArray) -> Dictionary:
@@ -273,6 +496,8 @@ func _phen_day_field(year: int, col: int, days: int, phen_ids: PackedStringArray
 	var insts: Array = []
 	for pi in phenomena.size():
 		insts.append_array(_instances_for(year, phenomena[pi], pi))
+	_apply_factors(year, insts)
+	var mod_field: Dictionary = _phen_modify_field(year, col, days)
 	for inst_v in insts:
 		var inst: Dictionary = inst_v
 		var phen: Dictionary = inst["phen"]
@@ -315,13 +540,26 @@ func _phen_day_field(year: int, col: int, days: int, phen_ids: PackedStringArray
 			if w_raw <= 0.003:
 				continue
 			# 覆盖判定：实例当日位置（关键帧插值）与城市的椭圆距离（km）
-			var frac := clampf(t / maxf(0.1, life_days), 0.0, 1.0)
+			var tt_int := t
+			var off := Vector2.ZERO
+			var scl := 1.0
+			var daily: Array = inst.get("daily", [])
+			if daily.size() > 0:
+				var di := clampi(int(t), 0, daily.size() - 1)
+				tt_int = float(daily[di].t)
+				off = daily[di].off
+				scl = float(daily[di].scale)
+			var frac := clampf(tt_int / maxf(0.1, life_days), 0.0, 1.0)
 			var pos := _instance_pos(inst, frac)
-			var dlat := c_lat - float(pos.lat)
-			var dlong := wrapf(c_long - float(pos.long), -180.0, 180.0)
-			var dx := dlong * 111.32 * cos(deg_to_rad(0.5 * (c_lat + float(pos.lat))))
+			var pos_lat := float(pos.lat) + off.y
+			var pos_long := float(pos.long) + off.x
+			var dlat := c_lat - pos_lat
+			var dlong := wrapf(c_long - pos_long, -180.0, 180.0)
+			var dx := dlong * 111.32 * cos(deg_to_rad(0.5 * (c_lat + pos_lat)))
 			var dy := dlat * 110.57
-			var inside := (dx * dx) / (ax * ax) + (dy * dy) / (by * by) <= 1.0
+			var ax2 := ax * scl
+			var by2 := by * scl
+			var inside := (dx * dx) / (ax2 * ax2) + (dy * dy) / (by2 * by2) <= 1.0
 			if not inside:
 				continue
 			var w := w_raw * sens
@@ -330,6 +568,10 @@ func _phen_day_field(year: int, col: int, days: int, phen_ids: PackedStringArray
 			out["th"][gi] += float(rules.get("temp_high", 0.0)) * w
 			out["tl"][gi] += float(rules.get("temp_low", 0.0)) * w
 			out["cloud"][gi] += float(rules.get("cloud", 0.0)) * w
+	for d in days:
+		out["th"][d - 1] += float(mod_field["th"][d - 1])
+		out["tl"][d - 1] += float(mod_field["tl"][d - 1])
+		out["cloud"][d - 1] += float(mod_field["cloud"][d - 1])
 	return out
 
 
@@ -474,6 +716,27 @@ func _generate_month(year: int, month: int, entry: Dictionary) -> Dictionary:
 				(_col_value_or("high_temp", col, 15.0) + _col_value_or("low_temp", col, 5.0)) * 0.5),
 		_col_value_or("humidity", col, 70.0))
 	var base_offset := year_temp_a + month_temp_a + city_offset
+
+	# —— T6 渐近补偿（批复 §二-11：随机带符号、多年趋零，不强制逐月归零）——
+	# 命中日的包络偏差求均值 μ；非命中日的补偿场按 randfn(μ_shift, 扩散) 抽样
+	# （中心 = −comp·μ/n_bg，符号随机由抽样自带）——单年有残差（旱年涝年），多年期望归零。
+	# comp = 世界 annual_compensation（占位参数转正为反馈强度）。
+	var comp := clampf(_worldf("annual_compensation", 0.0), 0.0, 1.0)
+	if comp > 0.0:
+		var rng_c := WorldRng.rng_from_seed(hash("%s|%d|comp" % [world_id, year]))
+		for dim in ["th", "tl"]:
+			var hit_sum := 0.0
+			var bg_n := 0
+			for d in days:
+				if absf(float(phen_field[dim][d - 1])) > 0.01:
+					hit_sum += float(phen_field[dim][d - 1])
+				else:
+					bg_n += 1
+			if hit_sum != 0.0 and bg_n > 0:
+				var shift := -comp * hit_sum / float(bg_n)
+				for d in days:
+					if absf(float(phen_field[dim][d - 1])) <= 0.01:
+						phen_field[dim][d - 1] += rng_c.randfn(shift, maxf(0.05, absf(shift) * 0.5))
 
 	# —— 2/3. 逐日原始项（第一遍：只掷种子，不组装）——
 	var raw_mm := {}

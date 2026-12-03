@@ -596,10 +596,19 @@ func _reload_climates() -> void:
 	var kept := climate
 	SettingsStore.invalidate_localization_cache()  # 编辑器是独立进程，可能改过本地化与内容包
 	climates.clear()
+	var world_ids := SettingsStore.list_world_ids()
 	for id in SettingsStore.list_city_ids():
 		var cd := SettingsStore.load_climate(id)  # 内容包优先（ffw 覆盖 / 包新增城市），回落散文件
-		if cd != null:
-			climates.append(cd)
+		if cd == null:
+			continue
+		# 孤立城市（批复 §五-10）：改属世界但无匹配月数的中核历 → 本体不显示不切换（数据保留，编辑器可改）
+		var cd_city := SettingsStore.load_city(id)
+		var cwid := str(cd_city.get("world", ""))
+		if cwid != "" and world_ids.has(cwid):
+			var fr := SettingsStore.engine_frame(SettingsStore.load_world(cwid), cd.months_count())
+			if not bool(fr["match_ok"]):
+				continue
+		climates.append(cd)
 	climates.sort_custom(func(a, b): return a.city_name.naturalnocasecmp_to(b.city_name) < 0)
 	climate = null
 	for c in climates:
@@ -657,6 +666,8 @@ func _build_engine() -> WeatherEngine:
 		frame = SettingsStore.engine_frame(world_data, climate.months_count())
 		var ph: Dictionary = SettingsStore.load_phenomena(wid)
 		frame["phenomena"] = ph.get("phenomena", [])
+		var pf: Dictionary = SettingsStore.load_phenofactors(wid)
+		frame["factors"] = pf.get("factors", [])
 	return WeatherEngine.new(climate, wid, world_data, city_data, frame)
 
 

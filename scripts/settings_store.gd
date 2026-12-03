@@ -481,6 +481,30 @@ static func load_phenomena(world_id: String) -> Dictionary:
 	return _load_json(phenomena_path(world_id), PHENOMENA_DEFAULTS)
 
 
+## 地理因子文件（气候现象实现案 §二-3）：Worlds/<世界ID>.phenofactors.json。
+const PHENOFACTORS_DEFAULTS := {"factors": []}
+
+
+static func phenofactors_path(world_id: String) -> String:
+	return worlds_dir().path_join(world_id + ".phenofactors.json")
+
+
+static func load_phenofactors(world_id: String) -> Dictionary:
+	var t := FfwPacks.read_data_text("Worlds/%s.phenofactors.json" % world_id)
+	if t != "":
+		var parsed = JSON.parse_string(t)
+		if typeof(parsed) == TYPE_DICTIONARY:
+			return _complete_json(parsed, PHENOFACTORS_DEFAULTS)
+	return _load_json(phenofactors_path(world_id), PHENOFACTORS_DEFAULTS)
+
+
+static func save_phenofactors(world_id: String, data: Dictionary) -> Error:
+	if not data.has("factors") or typeof(data["factors"]) != TYPE_ARRAY:
+		push_error("save_phenofactors 拒绝写入：数据缺少 factors 数组（%s）" % phenofactors_path(world_id))
+		return ERR_INVALID_DATA
+	return _save_json(phenofactors_path(world_id), data)
+
+
 static func save_phenomena(world_id: String, data: Dictionary) -> Error:
 	# 形状防御：现象文件必须含 phenomena 数组；世界骨架（base_times 等）误入时拒绝写盘
 	# （m3 曾发生世界数据被写进现象文件的事故，此防御保证两类文件互不污染）

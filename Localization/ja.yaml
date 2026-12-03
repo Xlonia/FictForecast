@@ -487,3 +487,18 @@ ui:
   城市 CSV——逐月气候表直接编辑（键行 = 语义键；保存写回原 CSV 文件）: 都市 CSV——月別気候表を直接編集（キー行＝セマンティックキー。保存で元の CSV に書き戻します）
   ＋ 添加键行: ＋ キー行を追加
   保存 CSV: CSV を保存
+  地理因子（修饰/伸缩/点缓冲/点拖拽）——山脉湖泊大洋的气象修正；power/rand 为 JSON：修饰={thigh,tlow,cloud}，伸缩={scale_mul}，点缓冲={speed_mul,intercept}，点拖拽={drag_heading,drag_speed,drag_days}；接替因子 0.0.3: 地理ファクター（修飾／スケール／点バッファ／点ドラッグ）——山脈・湖・大洋の気象修正。power/rand は JSON：修飾={thigh,tlow,cloud}、スケール={scale_mul}、点バッファ={speed_mul,intercept}、点ドラッグ={drag_heading,drag_speed,drag_days}。 succession は 0.0.3
+  ＋ 添加地理因子: ＋ 地理ファクターを追加
+  保存地理因子: 地理ファクターを保存
+  孤立城市：「%s」的 %d 月 CSV 在世界「%s」没有匹配的气候中核历——拒绝保存改属: 孤立都市：「%s」の %d 月 CSV は世界「%s」に一致する気候中核暦がありません——世界変更の保存を拒否
+  已保存 %s.phenofactors.json（主程序「重新加载」后生效）: %s.phenofactors.json を保存しました（本体の「再読み込み」で反映）
+  地理因子保存失败（形状防御拒绝）: 地理ファクターの保存失敗（形状防御で拒否）
+  没有选中世界: 世界が未選択です
+  修饰: 修飾
+  伸缩: スケール
+  点缓冲: 点バッファ
+  点拖拽: 点ドラッグ
+  接替(0.0.3): 継承(0.0.3)
+  目标现象 id（逗号分隔）: 対象現象 id（カンマ区切り）
+  path（SVG d；M/L/C/Z；闭合=区域）: path（SVG d。M/L/C/Z。閉=領域）
+  power JSON（按 kind）: power JSON（kind ごと）

@@ -285,6 +285,9 @@ var _ffw_import_dialog: FileDialog   # 导入 .ffw 内容包（拷进 data/ffmod
 @onready var clim_add_btn: Button = $Root/Column/Tabs/ClimTab/ClimTop/ClimAddBtn
 @onready var clim_save_btn: Button = $Root/Column/Tabs/ClimTab/ClimTop/ClimSaveBtn
 @onready var clim_rows: VBoxContainer = $Root/Column/Tabs/ClimTab/ClimScroll/ClimRows
+@onready var gf_rows: VBoxContainer = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/GeoFactorSection/GFRows
+@onready var gf_add_btn: Button = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/GeoFactorSection/GFAddBtn
+@onready var gf_save_btn: Button = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/GeoFactorSection/GFSaveBtn
 @onready var rel_rows: VBoxContainer = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RelSection/RelRows
 @onready var rel_add_btn: Button = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RelSection/RelAddBtn
 @onready var kf_rows: VBoxContainer = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/KfSection/KfRows
@@ -302,6 +305,7 @@ var cal_entry_idx := -1  # 历法页当前 calendars 下标（与世界页共用
 var _cal_syncing := false
 var cal_gen_mode := 0  # 0 固定 / 1 数列 / 2 闰月·公转式 / 3 闰月·周期 / 4 表达式
 var adsr_widget: AdsrEnvelope = null
+var gfac_data: Dictionary = {}   # Worlds/<w>.phenofactors.json 文档（现象页随世界加载）
 var _fest_syncing := false
 var _fac_syncing := false
 var res_world_id := ""   # 资源页当前世界（resources 附属文件，批D 批复）
@@ -516,6 +520,8 @@ func _connect_signals() -> void:
 	clim_city_pick.item_selected.connect(_on_clim_city_picked)
 	clim_add_btn.pressed.connect(_on_clim_add_row)
 	clim_save_btn.pressed.connect(_on_clim_save)
+	gf_add_btn.pressed.connect(_on_gf_add)
+	gf_save_btn.pressed.connect(_on_gf_save)
 
 	# —— 本地化页 ——
 	loc_add_btn.pressed.connect(_on_loc_add)
@@ -2765,6 +2771,17 @@ func _save_city_tab() -> void:
 	var id := current_city_id
 	if not _save_key("city:" + id):
 		return
+	# 孤立城市硬拦（批复 §五-10）：改属世界时该世界没有任何匹配月数的中核历 → 拒绝保存本次改动
+	var wid := str(current_city.get("world", ""))
+	if wid != "" and SettingsStore.list_world_ids().has(wid):
+		var mc := 0
+		var cc := SettingsStore.load_climate(id)
+		if cc != null:
+			mc = cc.months_count()
+		var fr := SettingsStore.engine_frame(SettingsStore.load_world(wid), mc)
+		if not bool(fr["match_ok"]):
+			_set_status(UiText.f("孤立城市：「%s」的 %d 月 CSV 在世界「%s」没有匹配的气候中核历——拒绝保存改属", [id, mc, wid]))
+			return
 	SettingsStore.seed_standard_name("cities", id)  # 新城市的地名键补进所有标准语言（留空按回退链替补）
 	_save_zh_names_if_dirty()
 	_refresh_cities()
@@ -2783,6 +2800,101 @@ func _save_phen_tab() -> void:
 	_refresh_phen_worlds()
 	_select_phen_world(wid)
 	_set_status(UiText.f("已保存 Worlds/%s.phenomena.json 与本地化", [wid]))
+
+
+# ———————— 地理因子（M4；五类中接替 0.0.3）————————
+
+func _gf_list() -> Array:
+	return gfac_data.get("factors", [])
+
+
+func _rebuild_gf_rows() -> void:
+	_clear_children(gf_rows)
+	for entry in _gf_list():
+		var d: Dictionary = entry
+		gf_rows.add_child(_make_gf_row(d, func() -> void:
+			(gfac_data["factors"] as Array).erase(d)
+			_rebuild_gf_rows()))
+
+
+func _make_gf_row(entry: Dictionary, on_remove: Callable) -> HBoxContainer:
+	var box := HBoxContainer.new()
+	var id_edit := LineEdit.new()
+	id_edit.text = str(entry.get("id", ""))
+	id_edit.placeholder_text = "id"
+	id_edit.custom_minimum_size = Vector2(110, 0)
+	id_edit.text_changed.connect(func(t: String) -> void: entry["id"] = t)
+	var kind_pick := OptionButton.new()
+	for pair in [["modify", "修饰"], ["scale", "伸缩"], ["buffer", "点缓冲"], ["drag", "点拖拽"], ["succession", "接替(0.0.3)"]]:
+		kind_pick.add_item(UiText.t(str(pair[1])), 0)
+		kind_pick.set_item_metadata(kind_pick.item_count - 1, str(pair[0]))
+		if str(entry.get("kind", "modify")) == str(pair[0]):
+			kind_pick.select(kind_pick.item_count - 1)
+	kind_pick.item_selected.connect(func(idx: int) -> void:
+		entry["kind"] = str(kind_pick.get_item_metadata(idx)))
+	var targets_edit := LineEdit.new()
+	targets_edit.text = ",".join((entry.get("targets", {}).get("ids", []) as Array).map(
+			func(x): return str(x)))
+	targets_edit.placeholder_text = "目标现象 id（逗号分隔）"
+	targets_edit.custom_minimum_size = Vector2(170, 0)
+	targets_edit.text_changed.connect(func(t: String) -> void:
+		var ids := []
+		for x in t.split(",", false):
+			ids.append(x.strip_edges())
+		if not entry.has("targets") or typeof(entry["targets"]) != TYPE_DICTIONARY:
+			entry["targets"] = {"ids": [], "groups": []}
+		entry["targets"]["ids"] = ids)
+	var path_edit := LineEdit.new()
+	var sh: Dictionary = entry.get("shape", {})
+	path_edit.text = str(sh.get("path", ""))
+	path_edit.placeholder_text = "path（SVG d；M/L/C/Z；闭合=区域）"
+	path_edit.custom_minimum_size = Vector2(300, 0)
+	path_edit.text_changed.connect(func(t: String) -> void:
+		if not entry.has("shape") or typeof(entry["shape"]) != TYPE_DICTIONARY:
+			entry["shape"] = {"path": "", "stroke_deg": 1.0}
+		entry["shape"]["path"] = t)
+	var power_edit := LineEdit.new()
+	var pj := JSON.stringify(entry.get("power", {}))
+	power_edit.text = pj
+	power_edit.placeholder_text = "power JSON（按 kind）"
+	power_edit.custom_minimum_size = Vector2(230, 0)
+	power_edit.text_changed.connect(func(t: String) -> void:
+		var parsed = JSON.parse_string(t)
+		if typeof(parsed) == TYPE_DICTIONARY:
+			entry["power"] = parsed)
+	box.add_child(id_edit)
+	box.add_child(kind_pick)
+	box.add_child(targets_edit)
+	box.add_child(path_edit)
+	box.add_child(power_edit)
+	var del := Button.new()
+	del.text = "✕"
+	del.pressed.connect(on_remove)
+	box.add_child(del)
+	return box
+
+
+func _on_gf_add() -> void:
+	if phen_world_id.is_empty():
+		return
+	var arr: Array = gfac_data.get("factors", [])
+	arr.append({"id": "fac%d" % (arr.size() + 1), "kind": "buffer",
+			"targets": {"ids": [], "groups": []}, "power": {"speed_mul": 0.5},
+			"rand": {"mode": "normal", "strength": 0.3},
+			"shape": {"path": "", "stroke_deg": 1.0}})
+	gfac_data["factors"] = arr
+	_rebuild_gf_rows()
+
+
+func _on_gf_save() -> void:
+	if phen_world_id.is_empty():
+		_set_status(UiText.t("没有选中世界"))
+		return
+	var res := SettingsStore.save_phenofactors(phen_world_id, gfac_data)
+	if res == OK:
+		_set_status(UiText.f("已保存 %s.phenofactors.json（主程序「重新加载」后生效）", [phen_world_id]))
+	else:
+		_set_status(UiText.t("地理因子保存失败（形状防御拒绝）"))
 
 
 # ———————— 气候页（批K 补充批复：城市每月气候数据在编辑器内修改）——————
@@ -3195,7 +3307,9 @@ func _select_phen_world(id: String) -> void:
 	else:
 		phen_data = _load_doc(key)
 		_snapshot(key, phen_data)
+	gfac_data = _load_doc("pfac:" + id)
 	_refresh_phen_pick()
+	_rebuild_gf_rows()
 
 
 func _on_phen_world_picked(index: int) -> void:
@@ -3264,7 +3378,8 @@ func _select_phen_entry() -> void:
 		return
 	var was := _form_syncing
 	_form_syncing = true
-	phen_name_edit.text = _loc_value("phenomena", str(e.get("id", "")))
+	var _gf := gfac_data
+	_form_syncing = was
 	phen_scale_spin.value = float(e.get("scale_km", 1000.0))
 	phen_speed_spin.value = float(e.get("speed_kmh", 10.0))
 	var shape: Dictionary = e.get("shape", {})

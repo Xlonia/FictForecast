@@ -499,6 +499,7 @@ func _init() -> void:
 	_run_batch_k_section()
 	_run_phen_m1_section()
 	_run_phen_m2_section()
+	_run_phen_m3_section()
 	_finish()
 
 
@@ -1470,3 +1471,43 @@ humidity,60,60,60,60
 	_check(a2["high"] == b2["high"], "现象引擎逐日确定性")
 	var mx := eng.month_report(3, 4)
 	_check(is_finite(mx.day_entries[0].high), "门限+现象引擎月末生成正常")
+
+
+## 32. 气候现象 M3：渐近补偿——补偿开 → 多年系综回归气候表；补偿关 → 现象推高均值。
+func _run_phen_m3_section() -> void:
+	var cd := ClimateData.load_from_text(
+		"tmean,10,10,10,10\nthigh,12,12,12,12\ntlow,8,8,8,8\nrmean,3,3,3,3\nraint,2,2,2,2\nsnowt,0,0,0,0\nsunlight_h,8,8,8,8\nhumidity,60,60,60,60\n", "pw3")
+	var rules4 := CalendarRules.normalize({"anchor": {"y": 1, "m": 1, "d": 1, "g": {"y": 2000, "m": 1, "d": 1}},
+			"months": [{"id": "m1", "days": 30}, {"id": "m2", "days": 30},
+				{"id": "m3", "days": 30}, {"id": "m4", "days": 30}]})
+	var world := {"seed": "", "monthly_total_strength": 0.0,
+			"map": {"lat_top": 10.0, "lat_bottom": 0.0, "lon_span": 40.0, "center_long": 20.0}}
+	var phen := [{
+		"id": "testp",
+		"origin": {"p_per_day": 0.3, "lat_min": 0.0, "lat_max": 5.0, "season": [1, 12]},
+		"duration_hours": [48.0, 48.0],
+		"shape": {"type": "ellipse", "axes_km": [4000.0, 4000.0]},
+		"rules": {"temp_high": 5.0, "temp_low": 5.0, "cloud": 0.5, "rain_bias": 3.0},
+		"life": {"attack": 0.5, "decay": 1.0, "sustain_level": 0.6, "sustain_days": 3.0, "release": 2.0},
+	}]
+	var years := 60
+	var acc_on := 0.0
+	var acc_off := 0.0
+	var w_on := {"seed": "", "monthly_total_strength": 0.0, "annual_compensation": 1.0,
+			"map": {"lat_top": 10.0, "lat_bottom": 0.0, "lon_span": 40.0, "center_long": 20.0}}
+	var w_off := world
+	var city := {"lati": 2.0, "long": 20.0, "climate_stability": 1.0}
+	for k in years:
+		var yr := 100 + k
+		var e_on := WeatherEngine.new(cd, "pw3w", w_on, city,
+				{"part": rules4, "anchor_rules": rules4, "phenomena": phen, "match_ok": true})
+		var e_off := WeatherEngine.new(cd, "pw3w", w_off, city,
+				{"part": rules4, "anchor_rules": rules4, "phenomena": phen, "match_ok": true})
+		acc_on += float(e_on.month_report(yr, 3).day_entries[14].high)
+		acc_off += float(e_off.month_report(yr, 3).day_entries[14].high)
+	var mean_on := acc_on / years
+	var mean_off := acc_off / years
+	_check(absf(mean_on - 12.0) < 1.2,
+			"补偿开：60 年系综月中高温 %.2f ≈ 气候表 12（渐近回归）" % mean_on)
+	_check(mean_off > mean_on + 0.8,
+			"补偿关：现象推高均值（%.2f > 补偿开 %.2f + 0.8）——灾害不再被统计表掩盖的对立面验证" % [mean_off, mean_on])
