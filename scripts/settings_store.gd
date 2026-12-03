@@ -505,6 +505,33 @@ static func save_phenofactors(world_id: String, data: Dictionary) -> Error:
 	return _save_json(phenofactors_path(world_id), data)
 
 
+const SVG_ASSETS_DEFAULTS := {"assets": []}
+
+
+static func svg_assets_path(world_id: String) -> String:
+	return "Worlds/%s.svgassets.json" % world_id
+
+
+static func load_svg_assets(world_id: String) -> Dictionary:
+	var t := FfwPacks.read_data_text("Worlds/%s.svgassets.json" % world_id)
+	if t != "":
+		var parsed = JSON.parse_string(t)
+		if typeof(parsed) == TYPE_DICTIONARY:
+			return _complete_json(parsed, SVG_ASSETS_DEFAULTS)
+	return _load_json(svg_assets_path(world_id), SVG_ASSETS_DEFAULTS)
+
+
+static func save_svg_assets(world_id: String, data: Dictionary) -> Error:
+	if not data.has("assets") or typeof(data["assets"]) != TYPE_ARRAY:
+		push_error("save_svg_assets 拒绝写入：数据缺少 assets 数组（%s）" % svg_assets_path(world_id))
+		return ERR_INVALID_DATA
+	for e in data["assets"]:
+		if typeof(e) != TYPE_DICTIONARY or str(e.get("id", "")).is_empty():
+			push_error("save_svg_assets 拒绝写入：assets 存在缺 id 的条目")
+			return ERR_INVALID_DATA
+	return _save_json(svg_assets_path(world_id), data)
+
+
 static func save_phenomena(world_id: String, data: Dictionary) -> Error:
 	# 形状防御：现象文件必须含 phenomena 数组；世界骨架（base_times 等）误入时拒绝写盘
 	# （m3 曾发生世界数据被写进现象文件的事故，此防御保证两类文件互不污染）

@@ -58,7 +58,8 @@ var match_ok := true  # 城市按 CSV 月数匹配中核历的结果（false = �
 var match_msg := ""
 var core_id := ""     # 世界气候中核历 id（诊断显示）
 var phenomena: Array = []   # 世界现象定义（M2：过境实体；空 = 现状行为）
-var factors: Array = []     # 地理因子（M4：修饰/伸缩/点缓冲/点拖拽；接替 0.0.3）
+var factors: Array = []
+var svg_assets: Dictionary = {}   # SVG 资产库（批Q：id → {id,d,space}；因子/路线/形状按 id 分配）     # 地理因子（M4：修饰/伸缩/点缓冲/点拖拽；接替 0.0.3）
 var _inst_cache := {}  # 绝对年首日 -> 实例数组（M2）
 var _month_cache := {}  # "y|entry" -> month_report
 
@@ -82,6 +83,7 @@ func _init(climate_data: ClimateData = null, world_id := "", world := {}, city :
 	core_id = str(frame.get("core_id", ""))
 	phenomena = frame.get("phenomena", []) if typeof(frame.get("phenomena", null)) == TYPE_ARRAY else []
 	factors = frame.get("factors", []) if typeof(frame.get("factors", null)) == TYPE_ARRAY else []
+	svg_assets = frame.get("svg_assets", {}) if typeof(frame.get("svg_assets", null)) == TYPE_DICTIONARY else {}
 
 
 func _cal_valid() -> bool:
@@ -93,28 +95,20 @@ func _col(entry: Dictionary) -> int:
 	return part_col(str(entry.id), int(entry.mi))
 
 
-## ADSR 包络纯函数（批M 批复修正）：**命中城市后**对该城施加的气候变化强度包络——
-## t = 该城被命中后已过的小时数（不是现象出生后；与运动速度完全无关）。
-## A/D/R = 整数小时；S = 0..256 整数、S/256 = 延音段相对最大力度的倍乘；
-## 延音段 = 寿命余量（A+D 起、至 life−R；寿命短则释放并入衰减）。分段线性（v1）。
-## AdsrEnvelope 组件同源（组件直接委托本函数）。
-static func adsr_value(t_h: float, life_h: float, a_h: float, d_h: float,
-		s_lvl: float, r_h: float) -> float:
+## ADSR 命中相位纯函数（批Q 批复：Sustain **不放不结束**）——命中后 A 攻击到最大、
+## D 衰减到延音电平，然后**无限保持**（不再锚定寿命）；释放 R 从「覆盖终止」
+## （现象离开该城）起算，由日场的相位函数在离开后的释放尾里套用。分段线性。
+## t_h = 该城被命中后已过的小时数；AdsrEnvelope 组件委托本函数。
+static func adsr_hold(t_h: float, a_h: float, d_h: float, s_lvl: float) -> float:
 	var a := maxf(0.0, a_h)
 	var dec_end := a + maxf(0.0, d_h)
-	var rel_start := maxf(dec_end, life_h - maxf(0.0, r_h))
 	if t_h <= 0.0:
 		return 0.0
 	if t_h < a:
 		return clampf(t_h / maxf(0.01, a), 0.0, 1.0)
 	if t_h < dec_end:
 		return lerpf(1.0, clampf(s_lvl, 0.0, 1.0), clampf((t_h - a) / maxf(0.01, d_h), 0.0, 1.0))
-	if t_h < rel_start:
-		return clampf(s_lvl, 0.0, 1.0)
-	if t_h < maxf(life_h, rel_start + 0.01):
-		return lerpf(clampf(s_lvl, 0.0, 1.0), 0.0,
-				clampf((t_h - rel_start) / maxf(0.01, r_h), 0.0, 1.0))
-	return 0.0
+	return clampf(s_lvl, 0.0, 1.0)
 
 
 ## life 字段整备（批M：A/D/R 整数小时、S 整数 0..256；旧「天+小数」字段自动迁移）。
@@ -200,7 +194,7 @@ func _instances_for(year: int, phen: Dictionary, pidx: int) -> Array:
 	var routes: Array = []
 	for r in phen.get("routes", []):
 		if typeof(r) == TYPE_DICTIONARY:
-			routes.append(_norm_route(r, spd0))
+			routes.append(_norm_route(_route_entry_geo(r), spd0))
 	if routes.is_empty():
 		var kf_src: Array = phen.get("path_keyframes", []) \
 				if typeof(phen.get("path_keyframes")) == TYPE_ARRAY else []
@@ -528,6 +522,43 @@ static func _factor_degree(targets: Dictionary, pid: String) -> float:
 	return 0.0
 
 
+## 因子几何解析（批Q 资产化）：shape.asset 优先（SVG 资产库按 id 分配），退回内联 path。
+func _factor_shape_pts(f: Dictionary) -> Dictionary:
+	var sh: Dictionary = f.get("shape", {}) if typeof(f.get("shape")) == TYPE_DICTIONARY else {}
+	var aid := str(sh.get("asset", ""))
+	if not aid.is_empty() and svg_assets.has(aid):
+		var ad: Dictionary = svg_assets[aid]
+		return _parse_path_pts(str(ad.get("d", "")))
+	return _parse_path_pts(str(sh.get("path", "")))
+
+
+## 路线条目几何解析（批Q 资产化）：routes[].asset 优先，退回内联 d（标注 ann 仍属条目本身）。
+func _route_entry_geo(entry: Dictionary) -> Dictionary:
+	var aid := str(entry.get("asset", ""))
+	if not aid.is_empty() and svg_assets.has(aid):
+		var ad: Dictionary = svg_assets[aid]
+		var out: Dictionary = entry.duplicate()
+		out["d"] = str(ad.get("d", ""))
+		return out
+	return entry
+
+
+## 现象覆盖形状顶点（批Q 资产化）：shape.type == "svg" 时按 shape.asset 取**本地 km 坐标**
+## 折线（x=东向 km，y=北向 km，绕实例中心），×scale 后做多边形覆盖判定。
+func _svg_shape_km(phen: Dictionary, scl: float) -> PackedVector2Array:
+	var shape: Dictionary = phen.get("shape", {}) if typeof(phen.get("shape")) == TYPE_DICTIONARY else {}
+	if str(shape.get("type", "ellipse")) != "svg":
+		return PackedVector2Array()
+	var aid := str(shape.get("asset", ""))
+	if aid.is_empty() or not svg_assets.has(aid):
+		return PackedVector2Array()
+	var pts: PackedVector2Array = _parse_path_pts(str(svg_assets[aid].get("d", "")))["pts"]
+	if scl != 1.0:
+		for k in pts.size():
+			pts[k] = pts[k] * scl
+	return pts
+
+
 ## 因子随机（批复：正态/线性、逐实例）。
 static func _factor_rand(rng: RandomNumberGenerator, mode: String, strength: float) -> float:
 	if mode == "linear":
@@ -549,8 +580,7 @@ func _apply_factors(year: int, insts: Array) -> void:
 	for f in factors:
 		var fid := str(f.get("id", ""))
 		if not parsed.has(fid):
-			var sh: Dictionary = f.get("shape", {})
-			parsed[fid] = _parse_path_pts(str(sh.get("path", "")))
+			parsed[fid] = _factor_shape_pts(f)
 	for inst_v in insts:
 		var inst: Dictionary = inst_v
 		var rng := RandomNumberGenerator.new()
@@ -680,11 +710,22 @@ func _apply_factors(year: int, insts: Array) -> void:
 					var wang := walk_rng.randf() * TAU
 					var step := Vector2(cos(wang), sin(wang)) * walk_rng.randf() * strength_km
 					var cur: Vector2 = offs[k]
-					var resist := 1.0 - cur.length() / dk
-					if resist > 0.0:
-						offs[k] = cur + step * resist
+					# 批Q 批复：以「该点↔原始点」连线为 X 轴、垂线为 Y 轴做局部直角坐标系，
+					# **背离原始点的径向分量**才受越远越大的阻力 (1 − d/D)；切向与向内分量自由。
+					if cur == Vector2.ZERO:
+						offs[k] = cur + step  # 原始点：d=0 无阻力概念（避免 project(零向量)→NaN）
+					else:
+						var to_origin := -cur  # 指向原始点
+						var radial := step.project(to_origin)
+						var eff := step - radial  # 切向分量：自由
+						if radial.dot(to_origin) < 0.0:
+							var resist := 1.0 - cur.length() / dk
+							eff += radial * maxf(0.0, resist)  # 背离分量：受阻力
+						else:
+							eff += radial  # 向原点分量：自由
+						offs[k] = cur + eff
 					if (offs[k] as Vector2).length() > dk:
-						offs[k] = (offs[k] as Vector2).normalized() * dk
+						offs[k] = (offs[k] as Vector2).normalized() * dk  # 飞跃强制拉回
 			hourly.append({"pt": pt_h, "off": off, "scale": scale_mul, "walk": offs.duplicate()})
 			hour += 1
 			if dead_hour > 0 and hour >= dead_hour:
@@ -719,7 +760,7 @@ func _phen_modify_field(year: int, col: int, days: int, pid: String) -> Dictiona
 			deg = 1.0  # 旧数据未声明目标 = 全部现象（兼容 M4 行为）
 		var power: Dictionary = f.get("power", {})
 		var rand_cfg: Dictionary = f.get("rand", {})
-		var sh: Dictionary = _parse_path_pts(str(f.get("shape", {}).get("path", "")))
+		var sh: Dictionary = _factor_shape_pts(f)
 		if (sh["pts"] as PackedVector2Array).is_empty():
 			continue
 		var covered: bool = _pt_in_poly(center, sh["pts"]) if sh["closed"] \
@@ -789,51 +830,58 @@ func _phen_day_field(year: int, col: int, days: int, phen_ids: PackedStringArray
 			continue
 		var life_n := life_norm(phen.get("life", {}))
 		var life_days := float(inst["life"])
-		var life_h := life_days * 24.0
+		var s_lvl := clampf(float(life_n["sustain"]) / 256.0, 0.0, 1.0)
+		# Pass 1（批Q 批复：Sustain 不放不结束）——先求覆盖表：命中日序与离开（覆盖终止）日序
+		var cov := PackedByteArray()
+		cov.resize(days)
 		var first_hit := -1  # 该城被本实例命中（首次覆盖）的日序——包络 t=0（批M 批复）
-		# 城市逐日权重：先覆盖判定，再以「命中后小时数」取包络（含 σ=phen_smoothing 高斯模糊）
+		var last_cov := -1   # 覆盖终止日序——释放 R 从此起算（现象离开该城）
+		# 本月的真实年内偏移（批Q 修正：原实现 y_abs+d−1 把每月都当首月回放，月 2+ 现象月历错位）
+		var days_before := 0
+		if _cal_valid():
+			for e in CalendarRules.layout(part, year):
+				if int(e.mi) >= col:
+					break
+				days_before += int(e.days)
+		else:
+			days_before = (col - 1) * 30
 		for d in days:
-			var abs_d := y_abs + d - 1
+			var abs_d := y_abs + days_before + d - 1
 			var t := float(abs_d) - float(inst["birth"])
 			if t < 0.0 or t > life_days:
 				continue
-			# 当日位置（逐时表·当日正午帧）与城市的椭圆距离（km）
-			var st: Dictionary = _instance_state_at(inst, int(t) - 1)
-			var off: Vector2 = st.off
-			var scl := float(st.scale)
-			var pos: Dictionary
-			var rverts: PackedVector2Array = inst.get("route", {}).get("verts", PackedVector2Array())
-			if rverts.is_empty():
-				pos = _instance_pos_static(inst, off)
-			else:
-				pos = _instance_pos_at(inst, int(t) - 1)
-			var pos_lat := float(pos.lat)
-			var pos_long := float(pos.long)
-			var dlat := c_lat - pos_lat
-			var dlong := wrapf(c_long - pos_long, -180.0, 180.0)
-			var dx := dlong * 111.32 * cos(deg_to_rad(0.5 * (c_lat + pos_lat)))
-			var dy := dlat * 110.57
-			var ax2 := ax * scl
-			var by2 := by * scl
-			var inside := (dx * dx) / (ax2 * ax2) + (dy * dy) / (by2 * by2) <= 1.0
-			if not inside:
+			if _instance_covers_city(inst, int(t) - 1, c_lat, c_long):
+				cov[d - 1] = 1
+				if first_hit < 0:
+					first_hit = d
+				last_cov = d
+		if first_hit < 0:
+			continue
+		# 包络相位函数（核采样共用）：覆盖日 = 命中相位（A/D/**无限延音**）；
+		# 离开后的释放尾 = 延音电平 × (1 − 释放小时/R)；覆盖中断日与其余 = 0
+		var env_at := func(dd: int) -> float:
+			if dd >= 1 and dd <= days and cov[dd - 1] == 1:
+				return adsr_hold(float(dd - first_hit) * 24.0 + 12.0,
+						float(life_n["attack"]), float(life_n["decay"]), s_lvl)
+			if dd > last_cov:
+				var tr := float(dd - last_cov - 1) * 24.0 + 12.0
+				return s_lvl * clampf(1.0 - tr / maxf(0.01, float(life_n["release"])), 0.0, 1.0)
+			return 0.0
+		# Pass 2：权重累计——覆盖日与释放尾日生效；σ=phen_smoothing 高斯模糊跨日平滑
+		for d in days:
+			var active := cov[d - 1] == 1
+			var in_tail := (not active) and d > last_cov
+			if not active and not in_tail:
 				continue
-			if first_hit < 0:
-				first_hit = d
 			var w_raw := 0.0
 			var w_sum := 0.0
 			var ker := int(ceil(sigma * 2.0)) + 1
 			for k in range(-ker, ker + 1):
-				var dd := d - k
-				var th := float(dd - first_hit) * 24.0 + 12.0  # 命中起算的小时（正午采样）
 				var gk := 1.0
 				if sigma > 0.01:
 					gk = exp(-0.5 * float(k * k) / (sigma * sigma))
-				w_sum += gk  # 命中前/寿命外 = 包络 0，仍计入归一化（平滑 = 真实强度的核平均）
-				if th < 0.0 or th > life_h:
-					continue
-				w_raw += adsr_value(th, life_h, float(life_n["attack"]), float(life_n["decay"]),
-						float(life_n["sustain"]) / 256.0, float(life_n["release"])) * gk
+				w_sum += gk  # 相位外 = 包络 0，仍计入归一化（平滑 = 真实强度的核平均）
+				w_raw += env_at.call(d - k) * gk
 			if w_sum > 0.0:
 				w_raw /= w_sum
 			if w_raw <= 0.003:
@@ -849,6 +897,38 @@ func _phen_day_field(year: int, col: int, days: int, phen_ids: PackedStringArray
 		out["tl"][d - 1] += float(mod_total["tl"][d - 1])
 		out["cloud"][d - 1] += float(mod_total["cloud"][d - 1])
 	return out
+
+
+## 该实例当日（正午帧）是否覆盖城市（椭圆 km 判定；批Q 从日场抽出供两遍式复用）。
+func _instance_covers_city(inst: Dictionary, di: int, c_lat: float, c_long: float) -> bool:
+	var st: Dictionary = _instance_state_at(inst, di)
+	var off: Vector2 = st.off
+	var scl := float(st.scale)
+	var shape: Dictionary = inst["phen"].get("shape", {}) \
+			if typeof(inst["phen"].get("shape")) == TYPE_DICTIONARY else {}
+	var pos: Dictionary
+	var rverts: PackedVector2Array = inst.get("route", {}).get("verts", PackedVector2Array())
+	if rverts.is_empty():
+		pos = _instance_pos_static(inst, off)
+	else:
+		pos = _instance_pos_at(inst, di)
+	var pos_lat := float(pos.lat)
+	var pos_long := float(pos.long)
+	var dlat := c_lat - pos_lat
+	var dlong := wrapf(c_long - pos_long, -180.0, 180.0)
+	var dx := dlong * 111.32 * cos(deg_to_rad(0.5 * (c_lat + pos_lat)))
+	var dy := dlat * 110.57
+	if str(shape.get("type", "ellipse")) == "svg":
+		# SVG 覆盖形状（批Q 资产化）：本地 km 多边形（x=东向 km，y=北向 km）绕实例中心
+		var poly := _svg_shape_km(inst["phen"], scl)
+		if poly.size() >= 3:
+			return _pt_in_poly(Vector2(dx, dy), poly)
+	var axes: Array = shape.get("axes_km", [1000.0, 400.0])
+	var ax := maxf(1.0, float(axes[0]) if axes.size() > 0 else 1000.0) * 0.5
+	var by := maxf(1.0, float(axes[1]) if axes.size() > 1 else 400.0) * 0.5
+	var ax2 := ax * scl
+	var by2 := by * scl
+	return (dx * dx) / (ax2 * ax2) + (dy * dy) / (by2 * by2) <= 1.0
 
 
 ## 三层种子：全部由绝对公历日直构（年键=该伪公历年首日的绝对日）。

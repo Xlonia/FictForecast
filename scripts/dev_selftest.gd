@@ -1420,16 +1420,16 @@ func dict_duplicate(x: Dictionary) -> Dictionary:
 
 ## 31. 气候现象 M2：ADSR 纯函数形状 / 覆盖增温 / 门限位移 / 确定性（直接注入 frame）。
 func _run_phen_m2_section() -> void:
-	# ADSR 纯函数（批M：命中城市后的强度包络；A/D/R 整数小时、S=0..256、延音=寿命余量）
-	_check(WeatherEngine.adsr_value(-1.0, 48.0, 12.0, 12.0, 154.0 / 256.0, 12.0) == 0.0, "命中前 = 0")
-	_check(is_equal_approx(WeatherEngine.adsr_value(12.0, 48.0, 12.0, 12.0, 154.0 / 256.0, 12.0), 1.0),
+	# ADSR 命中相位纯函数（批Q：命中后 A/D，然后无限延音；释放锚定覆盖终止）
+	_check(WeatherEngine.adsr_hold(-1.0, 12.0, 12.0, 154.0 / 256.0) == 0.0, "命中前 = 0")
+	_check(is_equal_approx(WeatherEngine.adsr_hold(12.0, 12.0, 12.0, 154.0 / 256.0), 1.0),
 			"A 段末 = 最大力度 1")
-	_check(absf(WeatherEngine.adsr_value(24.0, 48.0, 12.0, 12.0, 154.0 / 256.0, 12.0) - 154.0 / 256.0) < 0.02,
+	_check(absf(WeatherEngine.adsr_hold(24.0, 12.0, 12.0, 154.0 / 256.0) - 154.0 / 256.0) < 0.02,
 			"D 段末 = 延音电平 S/256")
-	_check(absf(WeatherEngine.adsr_value(30.0, 48.0, 12.0, 12.0, 154.0 / 256.0, 12.0) - 154.0 / 256.0) < 0.02,
-			"延音段 = S/256（S=154 → 0.602）")
-	_check(WeatherEngine.adsr_value(47.9, 48.0, 12.0, 12.0, 154.0 / 256.0, 12.0) < 0.05,
-			"R 段末 → 0（释放自 life−R 起，延音=寿命余量）")
+	_check(absf(WeatherEngine.adsr_hold(48.0, 12.0, 12.0, 154.0 / 256.0) - 154.0 / 256.0) < 0.02,
+			"延音 = S/256")
+	_check(absf(WeatherEngine.adsr_hold(3600.0, 12.0, 12.0, 154.0 / 256.0) - 154.0 / 256.0) < 0.02,
+			"延音不放不结束：命中 150 天后仍 = S/256（不再锚定寿命）")
 	# life 旧→新迁移（整数小时 / S 0..256）
 	var ln := WeatherEngine.life_norm({"attack": 0.5, "decay": 1.0, "sustain_level": 0.6,
 			"sustain_days": 3.0, "release": 2.0})
@@ -1514,6 +1514,26 @@ humidity,60,60,60,60
 			"旧路线无 ann → 时长按 speed_kmh 等速推导（20° ≈ 2226km / 10km/h ≈ %.0f h）" % th)
 	var pzero: Dictionary = eng._route_pos_time(rt, -5.0, [])
 	_check(absf(float(pzero.long) - 10.0) < 0.01, "负路径小时 → 首顶点（钳制）")
+	# —— 释放尾（批Q）：Sustain 不放不结束，R 从覆盖终止起算——
+	# season [4,4] → 出生日=4,16,28,…（每 12 天一胎）；路线自城市正上空出发向东驶离：
+	# 每胎只覆盖出生日与次日，月 4 内形成确定的「覆盖对 + 释放尾」节拍
+	var phen_t := [dict_duplicate(phen[0])]
+	phen_t[0]["rules"] = {"temp_high": 5.0, "temp_low": 0.0, "cloud": 0.0, "rain_bias": 0.0}
+	phen_t[0]["life"] = {"attack": 0, "decay": 0, "sustain": 256, "release": 24}
+	phen_t[0]["origin"] = {"p_per_day": 1.0, "lat_min": 0.0, "lat_max": 5.0,
+			"season": [4, 4], "where": "any"}
+	phen_t[0]["routes"] = [{"d": "M 0.5,0.5 L 1.5,0.5", "weight": 1.0,
+			"ann": [{"dur": 48, "w": 0}, {"dur": 0, "w": 0}]}]
+	phen_t[0]["duration_hours"] = [48.0, 48.0]
+	var eng_t := WeatherEngine.new(cd, "pw2w", world, {"lati": 2.0, "long": 20.0},
+			{"part": rules4, "anchor_rules": rules4, "phenomena": phen_t, "match_ok": true})
+	var fld: Dictionary = eng_t._phen_day_field(3, 4, 30, PackedStringArray())
+	_check(float(fld["th"][9]) > 1.0, "覆盖日有效果（命中相位=延音电平）")
+	_check(float(fld["th"][11]) > 1.0,
+			"离开后的次日（未覆盖）仍有释放尾效果（%.2f）" % float(fld["th"][11]))
+	_check(float(fld["th"][12]) > 0.5 and float(fld["th"][12]) < float(fld["th"][11]),
+			"释放尾单调衰减（%.2f < %.2f）" % [float(fld["th"][12]), float(fld["th"][11])])
+	_check(float(fld["th"][13]) == 0.0, "释放尾 R=24h → 离开两天后归零")
 	# —— FFV 路线 SVG（批N：外来命名空间承载关键帧+拓展数据）——
 	var src_routes := [{"d": "M 0.25,0.5 L 0.75,0.5", "weight": 1.5,
 			"ann": [{"dur": 24, "w": 0}, {"dur": 36, "w": 30}]}]

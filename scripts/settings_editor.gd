@@ -226,6 +226,8 @@ var _map_mfac := -1                 # 选中因子下标
 var _map_drag_node := ""            # 拖拽中节点："p:ri:vi" | "f:vi" | ""
 var _map_drag_pt := Vector2.ZERO    # 拖拽中的节点值（路线=归一化 x,y；因子=经度,纬度）
 var _map_drag_uv_off := Vector2.ZERO  # 抓取偏移（按下时节点与鼠标的 uv 差，防跳）
+var _svg_drag_pt := Vector2.ZERO      # SVG 资产节点拖拽中的值（随空间）
+var _svg_drag_anchor := Vector2.ZERO  # km 空间的锚（按下时视图中心经纬）
 var _map_drag_lon := 0.0            # 拖 0° 经线：上一帧鼠标处的经度
 var _map_drag_window := {}          # 拖赤道：按下时的纬度窗口（比例尺基准）
 var _map_drag_city := ""            # 拖城市标记
@@ -292,15 +294,21 @@ var _ffw_import_dialog: FileDialog   # 导入 .ffw 内容包（拷进 data/ffmod
 @onready var phen_release_spin: SpinBox = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins/PhenReleaseSpin
 @onready var route_info_label: Label = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RouteInfoSection/RouteInfoLabel
 @onready var phen_shape_rand_spin: SpinBox = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/ShapeRandRow/PhenShapeRandSpin
+@onready var phen_shape_asset_pick: OptionButton = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/ShapeRandRow/PhenShapeAssetPick
 @onready var ffv_import_btn: Button = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RouteInfoSection/RouteBtnRow/FfvImportBtn
 @onready var ffv_export_btn: Button = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RouteInfoSection/RouteBtnRow/FfvExportBtn
 @onready var clim_city_pick: OptionButton = $Root/Column/Tabs/ClimTab/ClimTop/ClimCityPick
 @onready var clim_add_btn: Button = $Root/Column/Tabs/ClimTab/ClimTop/ClimAddBtn
 @onready var clim_save_btn: Button = $Root/Column/Tabs/ClimTab/ClimTop/ClimSaveBtn
 @onready var clim_rows: VBoxContainer = $Root/Column/Tabs/ClimTab/ClimScroll/ClimRows
-@onready var gf_rows: VBoxContainer = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/GeoFactorSection/GFRows
-@onready var gf_add_btn: Button = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/GeoFactorSection/GFAddBtn
-@onready var gf_save_btn: Button = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/GeoFactorSection/GFSaveBtn
+@onready var gf_rows: VBoxContainer = $Root/Column/Tabs/WorldTab/Form/GeoFactorSection/GFRows
+@onready var gf_add_btn: Button = $Root/Column/Tabs/WorldTab/Form/GeoFactorSection/GFAddBtn
+@onready var gf_save_btn: Button = $Root/Column/Tabs/WorldTab/Form/GeoFactorSection/GFSaveBtn
+@onready var map_svg_layer_check: CheckBox = $Root/Column/Tabs/MapTab/MapLayerRow/MapSvgLayerCheck
+@onready var map_svg_space_pick: OptionButton = $Root/Column/Tabs/MapTab/MapLayerRow/MapSvgSpacePick
+@onready var map_svg_pick: OptionButton = $Root/Column/Tabs/MapTab/MapLayerRow/MapSvgPick
+@onready var map_svg_add_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapSvgAddBtn
+@onready var map_svg_del_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapSvgDelBtn
 @onready var rel_rows: VBoxContainer = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RelSection/RelRows
 @onready var rel_add_btn: Button = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RelSection/RelAddBtn
 @onready var ui_loc_btn: Button = $Root/Column/Tabs/LocTab/LocTop/UiLocBtn
@@ -332,7 +340,10 @@ var cal_gen_mode := 0  # 0 固定 / 1 数列 / 2 闰月·公转式 / 3 闰月·�
 const AdsrEnvelope := preload("res://scripts/adsr_envelope.gd")
 const FfvRoutes := preload("res://scripts/ffv_routes.gd")
 var adsr_widget = null  # AdsrEnvelope 实例（preload 常量）
-var gfac_data: Dictionary = {}   # Worlds/<w>.phenofactors.json 文档（现象页随世界加载）
+var gfac_data: Dictionary = {}   # Worlds/<w>.phenofactors.json 文档（批Q：随「世界页」加载）
+var svg_doc: Dictionary = {}     # Worlds/<w>.svgassets.json（批Q：SVG 独立资产库）
+var _map_layer_svg := false      # SVG 资产层编辑开
+var _map_msvg := -1              # 选中资产下标
 var _fest_syncing := false
 var _fac_syncing := false
 var res_world_id := ""   # 资源页当前世界（resources 附属文件，批D 批复）
@@ -553,6 +564,9 @@ func _connect_signals() -> void:
 	map_route_del_btn.pressed.connect(_on_map_route_del)
 	map_save_layer_btn.pressed.connect(_on_map_save_layers)
 	phen_shape_rand_spin.value_changed.connect(func(v: float) -> void: _phen_set("shape_rand_km", v))
+	phen_shape_asset_pick.item_selected.connect(func(idx: int) -> void:
+		_phen_set_shape("asset", str(phen_shape_asset_pick.get_item_metadata(idx)))
+		_phen_set_shape("type", "svg"))
 	ffv_import_btn.pressed.connect(_on_ffv_import_pick)
 	ffv_export_btn.pressed.connect(_on_ffv_export_pick)
 	clim_city_pick.item_selected.connect(_on_clim_city_picked)
@@ -1053,6 +1067,12 @@ func _select_world(id: String) -> void:
 	_rebuild_cal_entry_pick()
 	_rebuild_cal_form()
 	_refresh_cal_gen()
+	# 因子/SVG 资产随世界页加载（批Q：因子=世界所属，在世界添加）
+	gfac_data = _load_doc("pfac:" + id)
+	_normalize_gfac_doc(gfac_data)
+	svg_doc = SettingsStore.load_svg_assets(id)
+	_rebuild_gf_rows()
+	_refresh_map_layers()
 
 
 func _on_world_picked(index: int) -> void:
@@ -2655,8 +2675,15 @@ func _on_use_lang() -> void:
 ## 把程序里的界面中文原文加进当前语言的 ui 组（已有的不动；留空 = 显示中文）。
 func _on_loc_import() -> void:
 	if _loc_lang == "zh":
-		_set_status(UiText.t("中文是界面原文，不需要导入"))
+		_set_status(UiText.t("中文是界面原文——措辞覆盖请用「系统本地化」窗口的添加/编辑"))
 		return
+	var added := _loc_import_sources()
+	_rebuild_loc_rows()
+	_set_status(UiText.f("已导入 %d 条界面字符串（键 = 中文原文；留空 = 显示中文）", [added]))
+
+
+## 导入界面原文（返回新增条数；zh 措辞覆盖也走这里——批Q：窗口打开时自动补齐键清单）。
+func _loc_import_sources() -> int:
 	var srcs: Dictionary = UiText.scan_sources()
 	var ui := _ensure_lang_group("ui")
 	var added := 0
@@ -2664,8 +2691,29 @@ func _on_loc_import() -> void:
 		if not ui.has(s):
 			ui[s] = ""
 			added += 1
-	_rebuild_loc_rows()
-	_set_status(UiText.f("已导入 %d 条界面字符串（键 = 中文原文；留空 = 显示中文）", [added]))
+	return added
+
+
+## 界面键分类（批Q 批复「分门别类」）：按来源文件归桶——本体菜单文案 / 编辑器代码 /
+## 编辑器界面 / 参数与其他。分类是视图层的（yaml 的 ui 组保持扁平，键 = 中文原文）。
+const LOC_BUCKETS := [
+	["本体菜单与文案", ["main.gd", "main.tscn", "calendar_panel.gd", "calendar.tscn",
+		"weather_icon.gd", "absolute_cycles.gd", "clock"]],
+	["编辑器代码", ["settings_editor.gd"]],
+	["编辑器界面", ["editor.tscn"]],
+]
+
+
+func _ui_bucket_of(file: String) -> String:
+	for pair in LOC_BUCKETS:
+		for frag in pair[1]:
+			if file.contains(str(frag)):
+				return str(pair[0])
+	return "参数与其他"
+
+
+func _ui_bucket_list() -> Array:
+	return ["全部", "本体菜单与文案", "编辑器代码", "编辑器界面", "参数与其他"]
 
 
 # ———————— 路线 SVG（FFV：外来命名空间承载关键帧+拓展数据；批N 批复）————————
@@ -2750,6 +2798,7 @@ func _on_ffv_import(path: String) -> void:
 var ui_loc_win: Window = null
 var ui_loc_lang_pick: OptionButton
 var ui_loc_filter: LineEdit
+var ui_loc_bucket_pick: OptionButton
 var ui_loc_rows: VBoxContainer
 var ui_loc_key_edit: LineEdit
 var ui_loc_value_edit: LineEdit
@@ -2760,6 +2809,8 @@ func _on_ui_loc_open() -> void:
 		_build_ui_loc_window()
 	if _loc_lang_data.is_empty():
 		_select_loc_lang(_loc_lang)  # 语言数据惰性加载——避免在空表上编辑后存盘覆盖语言文件
+	if _loc_import_sources() > 0:
+		pass  # 打开即自动补齐全部界面原文键（批Q 批复：窗口不该是空白的）
 	ui_loc_lang_pick.clear()
 	for lang in SettingsStore.list_languages():
 		var disp := SettingsStore.language_display_name(lang)
@@ -2769,6 +2820,10 @@ func _on_ui_loc_open() -> void:
 		if str(ui_loc_lang_pick.get_item_metadata(i)) == _loc_lang:
 			ui_loc_lang_pick.select(i)
 			break
+	ui_loc_bucket_pick.clear()
+	for b in _ui_bucket_list():
+		ui_loc_bucket_pick.add_item(b, 0)
+	ui_loc_bucket_pick.select(0)
 	_rebuild_ui_loc_rows()
 	ui_loc_win.popup_centered()
 
@@ -2777,6 +2832,7 @@ func _build_ui_loc_window() -> void:
 	ui_loc_win = Window.new()
 	ui_loc_win.title = UiText.t("系统本地化（界面字符串 ui 组）")
 	ui_loc_win.size = Vector2i(940, 620)
+	ui_loc_win.close_requested.connect(func() -> void: ui_loc_win.hide())  # 右上角叉（批Q 修复）
 	add_child(ui_loc_win)
 	var box := VBoxContainer.new()
 	box.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -2800,6 +2856,9 @@ func _build_ui_loc_window() -> void:
 	ui_loc_filter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ui_loc_filter.text_changed.connect(func(_t: String) -> void: _rebuild_ui_loc_rows())
 	top.add_child(ui_loc_filter)
+	ui_loc_bucket_pick = OptionButton.new()
+	ui_loc_bucket_pick.item_selected.connect(func(_idx: int) -> void: _rebuild_ui_loc_rows())
+	top.add_child(ui_loc_bucket_pick)
 	box.add_child(top)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2843,15 +2902,23 @@ func _rebuild_ui_loc_rows() -> void:
 	_clear_children(ui_loc_rows)
 	var group := _ensure_lang_group(UiText.GROUP)
 	var fl := ui_loc_filter.text.strip_edges()
-	var shown := 0
+	var bucket := "全部"
+	if ui_loc_bucket_pick != null and ui_loc_bucket_pick.item_count > 0:
+		bucket = ui_loc_bucket_pick.get_item_text(ui_loc_bucket_pick.selected)
+	var srcs: Dictionary = UiText.scan_sources()  # key → "file:line"（分类依据）
+	var keys: Array = []
 	for key in group:
+		var file := str(srcs.get(key, "")).get_slice(":", 0)
+		if bucket != "全部" and _ui_bucket_of(file) != bucket:
+			continue
 		if not fl.is_empty() and not str(key).contains(fl):
 			continue
-		shown += 1
-		ui_loc_rows.add_child(_make_ui_loc_row(str(key)))
+		keys.append(str(key))
+	for key in keys:
+		ui_loc_rows.add_child(_make_ui_loc_row(key))
 	var head := Label.new()
-	head.text = UiText.f("%s 组：%d 条（键 = 界面中文原文；留空译文 = 显示中文；改完用「保存本地化」落盘）",
-			[UiText.GROUP, shown])
+	head.text = UiText.f("%s 组：%d 条［分类：%s］（键 = 界面中文原文；留空译文 = 显示中文；改完用「保存本地化」落盘）",
+			[UiText.GROUP, keys.size(), bucket])
 	head.modulate = Color(0.75, 0.8, 0.88)
 	ui_loc_rows.add_child(head)
 	ui_loc_rows.move_child(head, 0)
@@ -3139,15 +3206,30 @@ func _make_gf_row(entry: Dictionary, on_remove: Callable) -> HBoxContainer:
 		var parsed = JSON.parse_string(t)
 		if typeof(parsed) == TYPE_DICTIONARY:
 			entry["targets"] = parsed)
-	var path_edit := LineEdit.new()
-	var sh: Dictionary = entry.get("shape", {})
-	path_edit.text = str(sh.get("path", ""))
-	path_edit.placeholder_text = "path（SVG d；M/L/C/Z；闭合=区域）"
-	path_edit.custom_minimum_size = Vector2(300, 0)
-	path_edit.text_changed.connect(func(t: String) -> void:
+	var sh: Dictionary = entry.get("shape", {}) if typeof(entry.get("shape")) == TYPE_DICTIONARY else {}
+	var path_pick := OptionButton.new()
+	path_pick.add_item(UiText.t("（内联 path）"), 0)
+	path_pick.set_item_metadata(0, "")
+	var pi2 := 1
+	var cur_asset := str(sh.get("asset", ""))
+	for a in _svg_list():
+		if typeof(a) != TYPE_DICTIONARY or str(a.get("space", "")) != "deg":
+			continue
+		path_pick.add_item(str(a.get("id", "")), 0)
+		path_pick.set_item_metadata(pi2, str(a.get("id", "")))
+		if str(a.get("id", "")) == cur_asset:
+			path_pick.select(pi2)
+		pi2 += 1
+	if cur_asset.is_empty():
+		path_pick.select(0)
+	path_pick.item_selected.connect(func(idx: int) -> void:
+		var picked := str(path_pick.get_item_metadata(idx))
 		if not entry.has("shape") or typeof(entry["shape"]) != TYPE_DICTIONARY:
-			entry["shape"] = {"path": "", "stroke_deg": 1.0}
-		entry["shape"]["path"] = t)
+			entry["shape"] = {"stroke_deg": 1.0}
+		if picked.is_empty():
+			entry["shape"].erase("asset")
+		else:
+			entry["shape"]["asset"] = picked)
 	var power_edit := LineEdit.new()
 	var pj := JSON.stringify(entry.get("power", {}))
 	power_edit.text = pj
@@ -3160,7 +3242,7 @@ func _make_gf_row(entry: Dictionary, on_remove: Callable) -> HBoxContainer:
 	box.add_child(id_edit)
 	box.add_child(kind_pick)
 	box.add_child(targets_edit)
-	box.add_child(path_edit)
+	box.add_child(path_pick)
 	box.add_child(power_edit)
 	var del := Button.new()
 	del.text = "✕"
@@ -3182,12 +3264,12 @@ func _on_gf_add() -> void:
 
 
 func _on_gf_save() -> void:
-	if phen_world_id.is_empty():
+	if current_world_id.is_empty():
 		_set_status(UiText.t("没有选中世界"))
 		return
-	var res := SettingsStore.save_phenofactors(phen_world_id, gfac_data)
+	var res := SettingsStore.save_phenofactors(current_world_id, gfac_data)
 	if res == OK:
-		_set_status(UiText.f("已保存 %s.phenofactors.json（主程序「重新加载」后生效）", [phen_world_id]))
+		_set_status(UiText.f("已保存 %s.phenofactors.json（主程序「重新加载」后生效）", [current_world_id]))
 	else:
 		_set_status(UiText.t("地理因子保存失败（形状防御拒绝）"))
 
@@ -3564,7 +3646,7 @@ func _ensure_lang_group(group: String) -> Dictionary:
 
 func _fill_phen_picks() -> void:
 	phen_shape_type_pick.clear()
-	for pair in [["ellipse", "椭圆 ellipse"]]:
+	for pair in [["ellipse", "椭圆 ellipse"], ["svg", "SVG（km 资产）"]]:
 		phen_shape_type_pick.add_item(UiText.t(pair[1]), 0)
 		phen_shape_type_pick.set_item_metadata(phen_shape_type_pick.item_count - 1, pair[0])
 	phen_shape_type_pick.select(0)
@@ -3603,10 +3685,7 @@ func _select_phen_world(id: String) -> void:
 		phen_data = _load_doc(key)
 		_snapshot(key, phen_data)
 	_normalize_phen_doc(phen_data)  # 批M：读取即整备（保存后固化）
-	gfac_data = _load_doc("pfac:" + id)
-	_normalize_gfac_doc(gfac_data)
 	_refresh_phen_pick()
-	_rebuild_gf_rows()
 	_refresh_map_layers()
 
 
@@ -3659,7 +3738,7 @@ func _on_phen_picked(index: int) -> void:
 func _select_phen_entry() -> void:
 	var e := _current_phen()
 	var enabled := not e.is_empty()
-	for c in [phen_name_edit, phen_shape_rand_spin, phen_scale_spin, phen_speed_spin, phen_shape_type_pick,
+	for c in [phen_name_edit, phen_shape_rand_spin, phen_shape_asset_pick, phen_scale_spin, phen_speed_spin, phen_shape_type_pick,
 			phen_axis_a_spin, phen_axis_b_spin, phen_th_spin, phen_tl_spin, phen_rb_spin,
 			phen_cd_spin, phen_dur_min_spin, phen_dur_max_spin, phen_lat_min_spin,
 			phen_lat_max_spin, phen_where_pick, phen_season_a_spin, phen_season_b_spin,
@@ -3681,7 +3760,19 @@ func _select_phen_entry() -> void:
 	phen_shape_rand_spin.value = float(e.get("shape_rand_km", 0.0))
 	phen_scale_spin.value = float(e.get("scale_km", 1000.0))
 	phen_speed_spin.value = float(e.get("speed_kmh", 10.0))
-	var shape: Dictionary = e.get("shape", {})
+	var shape: Dictionary = e.get("shape", {}) if typeof(e.get("shape")) == TYPE_DICTIONARY else {}
+	phen_shape_asset_pick.clear()
+	phen_shape_asset_pick.add_item(UiText.t("（选 km 资产）"), 0)
+	phen_shape_asset_pick.set_item_metadata(0, "")
+	var pai := 1
+	for a in _svg_list():
+		if typeof(a) != TYPE_DICTIONARY or str(a.get("space", "")) != "km":
+			continue
+		phen_shape_asset_pick.add_item(str(a.get("id", "")), 0)
+		phen_shape_asset_pick.set_item_metadata(pai, str(a.get("id", "")))
+		if str(a.get("id", "")) == str(shape.get("asset", "")):
+			phen_shape_asset_pick.select(pai)
+		pai += 1
 	var stype := str(shape.get("type", "ellipse"))
 	for i in phen_shape_type_pick.item_count:
 		if str(phen_shape_type_pick.get_item_metadata(i)) == stype:
@@ -4566,6 +4657,8 @@ func _draw_map_view() -> void:
 		_draw_phen_layer(rect, cfg, font)
 	if _map_layer_fac and _ed_map_phen_ok():
 		_draw_fac_layer(rect, cfg, font)
+	if _map_layer_svg and _ed_map_fac_ok():
+		_draw_svg_assets_layer(rect, cfg, font)
 	# 城市标记（只画当前世界下的城市，即下拉框里那些）
 	for id in _map_cities:
 		var uv := _map_drag_uv if (_map_drag == "city" and str(id) == _map_drag_city) else _city_uv(str(id))
@@ -4659,6 +4752,12 @@ func _map_motion(pos: Vector2) -> void:
 				var lat_bot := float(cfgm.get("lat_bottom", -90.0))
 				_map_drag_pt = Vector2(clampf(uv.x, 0.0, 1.0),
 						clampf((lat_top - lln.x) / maxf(0.0001, lat_top - lat_bot), 0.0, 1.0))
+			elif _map_drag_node.begins_with("s:"):
+				var sp := "route"
+				var sa := _map_sel_asset()
+				if not sa.is_empty():
+					sp = _asset_space(sa)
+				_map_drag_pt = _svg_uv_to_val(uv, sp, _svg_drag_anchor)
 			else:
 				_map_drag_pt = Vector2(lln.y, lln.x)  # 因子存 (经度, 纬度)
 			map_view.queue_redraw()
@@ -4710,11 +4809,21 @@ func _map_press(mb: InputEventMouseButton) -> void:
 				str(_map_sel_routes()[int(pp[0])].get("d", "")))["verts"]
 		_map_drag_pt = verts[int(pp[1])]
 		_map_drag_uv_off = _route_uv(_map_drag_pt, _map_cfg()) - _px_to_uv(mb.position, rect)
+	elif hit.begins_with("snode:"):
+		_map_drag = "snode"
+		_map_drag_node = hit
+		var rect0 := _map_rect()
+		_svg_drag_anchor = MapProjection.from_uv(_px_to_uv(map_view.size * 0.5, rect0), _map_cfg())
+		var a0 := _map_sel_asset()
+		var vs0: PackedVector2Array = WeatherEngine._parse_route_verts(str(a0.get("d", "")))["verts"]
+		_svg_drag_pt = vs0[int(hit.substr(6))]
+		_map_drag_uv_off = _svg_node_uv(_svg_drag_pt, _asset_space(a0), _svg_drag_anchor, _map_cfg(), rect0) \
+				- _px_to_uv(mb.position, rect0)
 	elif hit.begins_with("fnode:"):
 		_map_drag = "fnode"
 		_map_drag_node = hit
 		var f0 := _map_sel_factor()
-		var sh0: Dictionary = f0.get("shape", {}) if typeof(f0.get("shape")) == TYPE_DICTIONARY else {}
+		var sh0: Dictionary = _factor_shape_entry(f0)
 		var verts0: PackedVector2Array = WeatherEngine._parse_route_verts(str(sh0.get("path", "")))["verts"]
 		_map_drag_pt = verts0[int(hit.substr(6))]
 		_map_drag_uv_off = MapProjection.to_uv(_map_drag_pt.y, _map_drag_pt.x, _map_cfg()) \
@@ -4748,7 +4857,7 @@ func _map_release(mb: InputEventMouseButton) -> void:
 				pass  # 追加节点模式：点击地图 = 给选中路线/因子加顶点
 			else:
 				_click_place(uv)
-	elif was == "pnode" or was == "fnode":
+	elif was == "pnode" or was == "fnode" or was == "snode":
 		_map_node_writeback(was)
 	elif was == "prime":
 		_map_cfg()["center_long"] = _round2(_map_drag_center)  # 拖动过程不取整，落定才取
@@ -4770,6 +4879,11 @@ const MAP_ROUTE_COLS := [Color(0.4, 0.85, 0.95), Color(0.95, 0.6, 0.4),
 ## 图层编辑的数据来自「现象页」当前世界，且必须与地图页当前世界一致（坐标窗才有意义）。
 func _ed_map_phen_ok() -> bool:
 	return not phen_world_id.is_empty() and phen_world_id == current_world_id
+
+
+## 因子/SVG 资产是世界所属（批Q）：只要地图页有当前世界即可。
+func _ed_map_fac_ok() -> bool:
+	return not current_world_id.is_empty()
 
 
 func _map_phen_entry() -> Dictionary:
@@ -4831,11 +4945,12 @@ func _draw_phen_layer(rect: Rect2, cfg: Dictionary, font: Font) -> void:
 			if typeof(routes[ri]) != TYPE_DICTIONARY:
 				continue  # 损坏路线条目跳过（批N 启动容错）
 			var route: Dictionary = routes[ri]
-			var verts: PackedVector2Array = WeatherEngine._parse_route_verts(str(route.get("d", "")))["verts"]
-			if verts.is_empty():
-				continue
 			var sel := selected_phen and ri == _map_mroute
 			var line_col := col if selected_phen else Color(col, 0.3)
+			var geo: Dictionary = _route_geo_target(route) if sel else route
+			var verts: PackedVector2Array = WeatherEngine._parse_route_verts(str(geo.get("d", "")))["verts"]
+			if verts.is_empty():
+				continue
 			var head := _route_norm_to_ll(verts[0], cfg)
 			var prev := _ll_px(head.x, head.y, rect, cfg)
 			for k in range(1, verts.size()):
@@ -4898,12 +5013,254 @@ func _draw_fac_layer(rect: Rect2, cfg: Dictionary, font: Font) -> void:
 			_draw_map_label(font, poly[0] + Vector2(8, -6), str(f.get("id", "")), col)
 
 
+func _svg_node_uv(v: Vector2, space: String, anchor: Vector2, cfg: Dictionary, rect: Rect2) -> Vector2:
+	if space == "route":
+		return _route_uv(v, cfg)
+	if space == "km":
+		var lat := anchor.x + v.y / 110.57
+		var lon := anchor.y + v.x / (111.32 * cos(deg_to_rad(clampf(lat, -89.0, 89.0))))
+		return MapProjection.to_uv(lat, lon, cfg)
+	return MapProjection.to_uv(v.y, v.x, cfg)
+
+
+## 因子几何条目（批Q 资产化）：shape.asset → SVG 资产库条目；否则返回内联 shape。
+func _factor_shape_entry(f: Dictionary) -> Dictionary:
+	var sh: Dictionary = f.get("shape", {}) if typeof(f.get("shape")) == TYPE_DICTIONARY else {}
+	var aid := str(sh.get("asset", ""))
+	if not aid.is_empty():
+		for a in _svg_list():
+			if typeof(a) == TYPE_DICTIONARY and str(a.get("id", "")) == aid:
+				var out: Dictionary = a.duplicate()
+				out["stroke_deg"] = sh.get("stroke_deg", 1.0)
+				return out
+	return sh
+
+
+## 路线几何目标（批Q 资产化）：route.asset 绑定的资产条目；否则路线本身。
+func _route_geo_target(route: Dictionary) -> Dictionary:
+	var aid := str(route.get("asset", ""))
+	if not aid.is_empty():
+		for a in _svg_list():
+			if typeof(a) == TYPE_DICTIONARY and str(a.get("id", "")) == aid:
+				return a
+	return route
+
+
+# —— SVG 资产层（批Q 批复：SVG 独立存在、独立建/改/删，再分配给因子/运动/形状）——
+
+const SVG_SPACES := [["route", "路线（归一化 0..1）"], ["deg", "因子（世界度）"], ["km", "现象形状（本地 km）"]]
+
+
+func _svg_list() -> Array:
+	var v: Variant = svg_doc.get("assets")
+	return v if typeof(v) == TYPE_ARRAY else []
+
+
+func _map_sel_asset() -> Dictionary:
+	var arr := _svg_list()
+	if _map_msvg >= 0 and _map_msvg < arr.size():
+		var e: Variant = arr[_map_msvg]
+		return e if typeof(e) == TYPE_DICTIONARY else {}
+	return {}
+
+
+func _asset_space(a: Dictionary) -> String:
+	return str(a.get("space", "route"))
+
+
+func _on_map_svg_layer_toggled(on: bool) -> void:
+	if _map_syncing:
+		return
+	_map_layer_svg = on
+	if on:
+		_map_msvg = 0 if not _svg_list().is_empty() else -1
+	_refresh_map_layers()
+
+
+func _on_map_svg_picked(idx: int) -> void:
+	if _map_syncing:
+		return
+	_map_msvg = idx
+	_refresh_map_layers()
+
+
+func _on_map_svg_add() -> void:
+	if not _ed_map_fac_ok() or not _map_layer_svg:
+		return
+	var space := "route"
+	if map_svg_space_pick.item_count > 0 and map_svg_space_pick.selected >= 0:
+		space = str(map_svg_space_pick.get_item_metadata(map_svg_space_pick.selected))
+	var arr := _svg_list()
+	if typeof(svg_doc.get("assets")) != TYPE_ARRAY:
+		svg_doc["assets"] = arr
+	var seed_pt := "0.5,0.5" if space == "route" else ("20,5" if space == "deg" else "0,0")
+	arr.append({"id": "svg%d" % (arr.size() + 1), "space": space,
+			"d": "M %s" % seed_pt})
+	_map_msvg = arr.size() - 1
+	_refresh_map_layers()
+	_set_status(UiText.t("已建 SVG 资产：勾「点击地图=追加节点」后点出顶点；在因子/运动/形状配置里按 id 分配"))
+
+
+func _on_map_svg_del() -> void:
+	if not _ed_map_fac_ok() or not _map_layer_svg:
+		return
+	var arr := _svg_list()
+	if _map_msvg < 0 or _map_msvg >= arr.size():
+		return
+	arr.remove_at(_map_msvg)
+	_map_msvg = -1
+	_refresh_map_layers()
+
+
+func _svg_draw_ll(v: Vector2, space: String, rect: Rect2, cfg: Dictionary, anchor: Vector2) -> Vector2:
+	# 资产顶点 → 屏幕像素；km 空间锚在视图中心经纬
+	if space == "route":
+		var ll := _route_norm_to_ll(v, cfg)
+		return _ll_px(ll.x, ll.y, rect, cfg)
+	if space == "km":
+		var lat := anchor.x + v.y / 110.57
+		var lon := anchor.y + v.x / (111.32 * cos(deg_to_rad(clampf(lat, -89.0, 89.0))))
+		return _ll_px(lat, lon, rect, cfg)
+	return _ll_px(v.y, v.x, rect, cfg)  # deg：(x=经度, y=纬度)
+
+
+func _draw_svg_assets_layer(rect: Rect2, cfg: Dictionary, font: Font) -> void:
+	var anchor := MapProjection.from_uv(_px_to_uv(map_view.size * 0.5, rect), cfg)
+	var arr := _svg_list()
+	for si in arr.size():
+		var a: Dictionary = arr[si] if typeof(arr[si]) == TYPE_DICTIONARY else {}
+		var space := str(a.get("space", "route"))
+		var parsed: Dictionary = WeatherEngine._parse_path_pts(str(a.get("d", "")))
+		var pts: PackedVector2Array = parsed["pts"]
+		if pts.is_empty():
+			continue
+		var sel := si == _map_msvg
+		var col := Color(0.55, 0.9, 0.75, 0.95) if sel else Color(0.55, 0.9, 0.75, 0.35)
+		var poly := PackedVector2Array()
+		for q in pts:
+			poly.append(_svg_draw_ll(q, space, rect, cfg, anchor))
+		if bool(parsed["closed"]) and poly.size() >= 3:
+			map_view.draw_colored_polygon(poly, Color(col, 0.12))
+			var ring := PackedVector2Array(poly)
+			ring.append(poly[0])
+			map_view.draw_polyline(ring, col, 2.0 if sel else 1.2)
+		else:
+			for k in range(1, poly.size()):
+				if poly[k - 1].distance_to(poly[k]) < rect.size.x * 0.6:
+					map_view.draw_line(poly[k - 1], poly[k], col, 2.0 if sel else 1.2)
+		if sel:
+			var verts: PackedVector2Array = WeatherEngine._parse_route_verts(str(a.get("d", "")))["verts"]
+			for k in verts.size():
+				var pos := _svg_draw_ll(verts[k], space, rect, cfg, anchor)
+				if _map_drag_node == "s:%d" % k:
+					pos = _svg_draw_ll(_svg_drag_pt, space, rect, cfg, anchor)
+				map_view.draw_circle(pos, 6.0, MAP_HANDLE)
+				map_view.draw_arc(pos, 6.0, 0, TAU, 20, Color(0, 0, 0, 0.7), 1.5)
+			_draw_map_label(font, poly[0] + Vector2(8, -6), "%s(%s)" % [str(a.get("id", "")), space], col)
+
+
+func _map_hit_svg_node(pos: Vector2, rect: Rect2) -> String:
+	var a := _map_sel_asset()
+	if a.is_empty():
+		return ""
+	var cfg := _map_cfg()
+	var anchor := MapProjection.from_uv(_px_to_uv(map_view.size * 0.5, rect), cfg)
+	var space := _asset_space(a)
+	var verts: PackedVector2Array = WeatherEngine._parse_route_verts(str(a.get("d", "")))["verts"]
+	for k in verts.size():
+		if _svg_draw_ll(verts[k], space, rect, cfg, anchor).distance_to(pos) <= 9.0:
+			return "snode:%d" % k
+	return ""
+
+
+func _svg_uv_to_val(uv: Vector2, space: String, anchor: Vector2) -> Vector2:
+	var cfg := _map_cfg()
+	if space == "route":
+		var ll := MapProjection.from_uv(uv, cfg)
+		var lat_top := float(cfg.get("lat_top", 90.0))
+		var lat_bot := float(cfg.get("lat_bottom", -90.0))
+		return Vector2(clampf(uv.x, 0.0, 1.0),
+				clampf((lat_top - ll.x) / maxf(0.0001, lat_top - lat_bot), 0.0, 1.0))
+	var ll2 := MapProjection.from_uv(uv, cfg)
+	if space == "km":
+		return Vector2((ll2.y - anchor.y) * 111.32 * cos(deg_to_rad(clampf(ll2.x, -89.0, 89.0))),
+				(ll2.x - anchor.x) * 110.57)
+	return Vector2(ll2.y, ll2.x)  # deg (经度, 纬度)
+
+
+func _svg_write_d(a: Dictionary, verts: PackedVector2Array) -> void:
+	var fmt := "%.4f" if _asset_space(a) == "route" else ("%.2f" if _asset_space(a) == "km" else "%.3f")
+	var parts := PackedStringArray()
+	for v in verts:
+		parts.append("%s,%s" % [fmt % v.x, fmt % v.y])
+	var closed := str(a.get("d", "")).strip_edges().to_upper().ends_with("Z")
+	a["d"] = "M " + " L ".join(parts) + (" Z" if closed else "")
+
+
+## 资产顶点行（复用路线行机械；km 空间行显示东/北 km）
+func _make_svg_vertex_row(a: Dictionary, verts: PackedVector2Array, k: int) -> HBoxContainer:
+	var box := HBoxContainer.new()
+	var lab := Label.new()
+	lab.text = "v%d" % k
+	lab.custom_minimum_size = Vector2(36, 0)
+	box.add_child(lab)
+	var space := _asset_space(a)
+	if space == "km":
+		var ek := Label.new()
+		ek.text = UiText.t("东km")
+		box.add_child(ek)
+		var es := SpinBox.new()
+		es.min_value = -20000.0
+		es.max_value = 20000.0
+		es.step = 1.0
+		es.value = verts[k].x
+		var nk := Label.new()
+		nk.text = UiText.t("北km")
+		box.add_child(nk)
+		var ns := SpinBox.new()
+		ns.min_value = -20000.0
+		ns.max_value = 20000.0
+		ns.step = 1.0
+		ns.value = verts[k].y
+		var write := func(_v: float) -> void:
+			var vs: PackedVector2Array = WeatherEngine._parse_route_verts(str(a.get("d", "")))["verts"]
+			if k >= vs.size():
+				return
+			vs[k] = Vector2(es.value, ns.value)
+			_svg_write_d(a, vs)
+			map_view.queue_redraw()
+		es.value_changed.connect(write)
+		ns.value_changed.connect(write)
+		box.add_child(es)
+		box.add_child(ns)
+	else:
+		var pos_lab := Label.new()
+		pos_lab.text = "%.3f, %.3f" % [verts[k].x, verts[k].y]
+		pos_lab.custom_minimum_size = Vector2(110, 0)
+		pos_lab.modulate = Color(0.7, 0.76, 0.86)
+		box.add_child(pos_lab)
+	var del := Button.new()
+	del.text = "✕"
+	del.pressed.connect(func() -> void:
+		var vs: PackedVector2Array = WeatherEngine._parse_route_verts(str(a.get("d", "")))["verts"]
+		if vs.size() <= 1:
+			return
+		vs.remove_at(k)
+		var closed := str(a.get("d", "")).strip_edges().to_upper().ends_with("Z")
+		_svg_write_d(a, vs)
+		_refresh_map_layers())
+	box.add_child(del)
+	return box
+
+
+
 func _map_hit_phen_node(pos: Vector2, rect: Rect2) -> String:
 	var cfg := _map_cfg()
 	var routes := _map_sel_routes()
 	for ri in routes.size():
 		var route: Dictionary = routes[ri]
-		var verts: PackedVector2Array = WeatherEngine._parse_route_verts(str(route.get("d", "")))["verts"]
+		var geo: Dictionary = _route_geo_target(route)
+		var verts: PackedVector2Array = WeatherEngine._parse_route_verts(str(geo.get("d", "")))["verts"]
 		for k in verts.size():
 			var ll := _route_norm_to_ll(verts[k], cfg)
 			if _ll_px(ll.x, ll.y, rect, cfg).distance_to(pos) <= 9.0:
@@ -4934,15 +5291,29 @@ func _map_node_writeback(node: String) -> void:
 		if ri < 0 or ri >= routes.size():
 			return
 		var route: Dictionary = routes[ri]
-		var verts: PackedVector2Array = WeatherEngine._parse_route_verts(str(route.get("d", "")))["verts"]
+		var geo: Dictionary = _route_geo_target(route)
+		var verts: PackedVector2Array = WeatherEngine._parse_route_verts(str(geo.get("d", "")))["verts"]
 		if vi < 0 or vi >= verts.size():
 			return
 		verts[vi] = _map_drag_pt
-		var closed := str(route.get("d", "")).strip_edges().to_upper().ends_with("Z")
-		route["d"] = _route_d_from_verts(verts, closed)
+		var closed := str(geo.get("d", "")).strip_edges().to_upper().ends_with("Z")
+		geo["d"] = _route_d_from_verts(verts, closed)
 		_route_ann_sync(route)
 		_refresh_map_layers()
-		_set_status(UiText.f("路线 %d 顶点 %d 已移动（记得保存）", [ri, vi]))
+		var via := "（经资产 %s）" % str(geo.get("id", "")) if geo != route else ""
+		_set_status(UiText.f("路线 %d 顶点 %d 已移动%s（记得保存）", [ri, vi, via]))
+	elif node.begins_with("snode:"):
+		var vi3 := int(node.substr(6))
+		var a := _map_sel_asset()
+		if a.is_empty():
+			return
+		var vs: PackedVector2Array = WeatherEngine._parse_route_verts(str(a.get("d", "")))["verts"]
+		if vi3 < 0 or vi3 >= vs.size():
+			return
+		vs[vi3] = _svg_drag_pt
+		_svg_write_d(a, vs)
+		_refresh_map_layers()
+		_set_status(UiText.f("SVG 资产顶点 %d 已移动（记得保存）", [vi3]))
 	elif node.begins_with("fnode:"):
 		var vi2 := int(node.substr(6))
 		var f := _map_sel_factor()
@@ -4980,6 +5351,20 @@ func _map_append_node(uv: Vector2) -> bool:
 		_map_mroute = _map_mroute if _map_mroute >= 0 else 0
 		_refresh_map_layers()
 		_set_status(UiText.t("已追加路线节点（记得保存）"))
+		return true
+	if _map_layer_svg and _ed_map_fac_ok():
+		var a := _map_sel_asset()
+		if a.is_empty():
+			_set_status(UiText.t("先选择要编辑的 SVG 资产（或点「＋资产」）"))
+			return true
+		var cfgq := _map_cfg()
+		var anchor := MapProjection.from_uv(uv, cfgq)
+		var sp := _asset_space(a)
+		var vs: PackedVector2Array = WeatherEngine._parse_route_verts(str(a.get("d", "")))["verts"]
+		vs.append(_svg_uv_to_val(uv, sp, MapProjection.from_uv(_px_to_uv(map_view.size * 0.5, _map_rect()), cfgq)))
+		_svg_write_d(a, vs)
+		_refresh_map_layers()
+		_set_status(UiText.t("已追加 SVG 资产节点（记得保存）"))
 		return true
 	if _map_layer_fac and _ed_map_phen_ok():
 		var f := _map_sel_factor()
@@ -5089,6 +5474,34 @@ func _rebuild_map_node_rows() -> void:
 	if _map_layer_phen:
 		var route := _map_sel_route_dict()
 		if not route.is_empty():
+			var brow := HBoxContainer.new()
+			var blab := Label.new()
+			blab.text = UiText.t("路线几何（SVG 资产分配）")
+			brow.add_child(blab)
+			var bpick := OptionButton.new()
+			var aid := str(route.get("asset", ""))
+			bpick.add_item(UiText.t("（内联）"), 0)
+			bpick.set_item_metadata(0, "")
+			var ri2 := 1
+			for a in _svg_list():
+				if typeof(a) != TYPE_DICTIONARY or str(a.get("space", "")) != "route":
+					continue
+				bpick.add_item(str(a.get("id", "")), 0)
+				bpick.set_item_metadata(ri2, str(a.get("id", "")))
+				if str(a.get("id", "")) == aid:
+					bpick.select(ri2)
+				ri2 += 1
+			if aid.is_empty():
+				bpick.select(0)
+			bpick.item_selected.connect(func(idx: int) -> void:
+				var picked := str(bpick.get_item_metadata(idx))
+				if picked.is_empty():
+					route.erase("asset")
+				else:
+					route["asset"] = picked
+				_refresh_map_layers())
+			brow.add_child(bpick)
+			map_node_rows.add_child(brow)
 			var wrow := HBoxContainer.new()
 			var wlab := Label.new()
 			wlab.text = UiText.t("路线权重（多路径加权标号）")
@@ -5106,6 +5519,24 @@ func _rebuild_map_node_rows() -> void:
 			var ann: Array = ann_v if typeof(ann_v) == TYPE_ARRAY else []
 			for k in verts.size():
 				map_node_rows.add_child(_make_route_vertex_row(route, verts, ann, k))
+	if _map_layer_svg:
+		var a := _map_sel_asset()
+		if not a.is_empty():
+			var idrow := HBoxContainer.new()
+			var idlab := Label.new()
+			idlab.text = UiText.t("资产 id（因子/运动/形状按此分配）")
+			idrow.add_child(idlab)
+			var idedit := LineEdit.new()
+			idedit.text = str(a.get("id", ""))
+			idedit.text_changed.connect(func(tx: String) -> void: a["id"] = tx.strip_edges())
+			idrow.add_child(idedit)
+			var spacerow := Label.new()
+			spacerow.text = UiText.t("顶点编辑：拖地图句柄 / 「点击=追加节点」；空间=%s" % _asset_space(a))
+			map_node_rows.add_child(idrow)
+			map_node_rows.add_child(spacerow)
+			var sverts: PackedVector2Array = WeatherEngine._parse_route_verts(str(a.get("d", "")))["verts"]
+			for k in sverts.size():
+				map_node_rows.add_child(_make_svg_vertex_row(a, sverts, k))
 	if _map_layer_fac:
 		var f := _map_sel_factor()
 		if not f.is_empty():
@@ -5322,18 +5753,21 @@ func _on_map_route_del() -> void:
 
 
 func _on_map_save_layers() -> void:
-	if not _ed_map_phen_ok():
-		_set_status(UiText.t("现象/因子层需要与「现象」页选中的世界一致"))
-		return
 	var msg := ""
 	if _map_layer_phen:
+		if not _ed_map_phen_ok():
+			_set_status(UiText.t("现象层需要与「现象」页选中的世界一致"))
+			return
 		_normalize_phen_doc(phen_data)
 		if _save_key("phen:" + phen_world_id):
 			_save_zh_names_if_dirty()
 			msg += UiText.t("现象已保存；")
-	if _map_layer_fac:
-		if SettingsStore.save_phenofactors(phen_world_id, gfac_data) == OK:
+	if _map_layer_fac and not current_world_id.is_empty():
+		if SettingsStore.save_phenofactors(current_world_id, gfac_data) == OK:
 			msg += UiText.t("因子已保存；")
+	if _map_layer_svg and not current_world_id.is_empty():
+		if SettingsStore.save_svg_assets(current_world_id, svg_doc) == OK:
+			msg += UiText.t("SVG 资产已保存；")
 	_set_status(msg if not msg.is_empty() else UiText.t("没有启用的图层可保存"))
 
 
@@ -5344,10 +5778,14 @@ func _map_hit(pos: Vector2, rect: Rect2) -> String:
 		var hp := _map_hit_phen_node(pos, rect)
 		if hp != "":
 			return hp
-	if _map_layer_fac and _ed_map_phen_ok():
+	if _map_layer_fac and _ed_map_fac_ok():
 		var hf := _map_hit_fac_node(pos, rect)
 		if hf != "":
 			return hf
+	if _map_layer_svg and _ed_map_fac_ok():
+		var hs := _map_hit_svg_node(pos, rect)
+		if hs != "":
+			return hs
 	for id in _map_cities:
 		var uv := _city_uv(str(id))
 		if uv.x > -900.0 and _uv_to_px(uv, rect).distance_to(pos) <= MAP_CITY_RADIUS:

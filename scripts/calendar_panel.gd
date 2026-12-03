@@ -40,6 +40,7 @@ var ann_enabled := true    # 副历法下标开关（面板级，偏好持久化
 
 func _ready() -> void:
 	close_btn.pressed.connect(hide)
+	close_requested.connect(hide)  # 右上角叉：内嵌 Window 只发信号不自动关（批Q 修复）
 	now_btn.pressed.connect(_on_now)
 	prev_btn.pressed.connect(_go_month.bind(-1))
 	next_btn.pressed.connect(_go_month.bind(1))

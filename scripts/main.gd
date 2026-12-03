@@ -668,6 +668,12 @@ func _build_engine() -> WeatherEngine:
 		frame["phenomena"] = ph.get("phenomena", [])
 		var pf: Dictionary = SettingsStore.load_phenofactors(wid)
 		frame["factors"] = pf.get("factors", [])
+		var sa: Dictionary = SettingsStore.load_svg_assets(wid)
+		var amap := {}
+		for a in sa.get("assets", []):
+			if typeof(a) == TYPE_DICTIONARY:
+				amap[str(a.get("id", ""))] = a
+		frame["svg_assets"] = amap
 	return WeatherEngine.new(climate, wid, world_data, city_data, frame)
 
 

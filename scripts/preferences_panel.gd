@@ -22,6 +22,7 @@ var prefs: Dictionary = {}  # 主界面传入的偏好字典（引用）
 
 
 func _ready() -> void:
+	close_requested.connect(hide)  # 右上角叉（批Q 修复）
 	close_btn.pressed.connect(hide)
 	city_pick.item_selected.connect(_on_city_picked)
 	ui_pick.item_selected.connect(_on_ui_picked)

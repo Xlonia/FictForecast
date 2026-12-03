@@ -262,6 +262,27 @@ max_value = 1.0
 step = 0.05
 value = 1.0
 
+[node name="GeoFactorSection" type="VBoxContainer" parent="Root/Column/Tabs/WorldTab/Form"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="GFTitle" type="Label" parent="Root/Column/Tabs/WorldTab/Form/GeoFactorSection"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "地理因子（世界所属；修饰/伸缩/点缓冲/点拖拽）——山脉湖泊大洋的气象修正；targets 为力度 JSON {现象id:力度}；几何从「地图」页·资产层分配；接替因子 0.0.3"
+
+[node name="GFRows" type="VBoxContainer" parent="Root/Column/Tabs/WorldTab/Form/GeoFactorSection"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="GFAddBtn" type="Button" parent="Root/Column/Tabs/WorldTab/Form/GeoFactorSection"]
+layout_mode = 2
+text = "＋ 添加地理因子"
+
+[node name="GFSaveBtn" type="Button" parent="Root/Column/Tabs/WorldTab/Form/GeoFactorSection"]
+layout_mode = 2
+text = "保存地理因子"
+
 [node name="CityTab" type="VBoxContainer" parent="Root/Column/Tabs"]
 layout_mode = 2
 theme_override_constants/separation = 8
@@ -1210,6 +1231,10 @@ layout_mode = 2
 max_value = 5000.0
 value = 0.0
 
+[node name="PhenShapeAssetPick" type="OptionButton" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/ShapeRandRow"]
+custom_minimum_size = Vector2(160, 0)
+layout_mode = 2
+
 [node name="TempRulesRow" type="HBoxContainer" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm"]
 layout_mode = 2
 theme_override_constants/separation = 10
@@ -1432,27 +1457,6 @@ custom_minimum_size = Vector2(86, 0)
 max_value = 100000.0
 value = 24.0
 
-[node name="GeoFactorSection" type="VBoxContainer" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm"]
-layout_mode = 2
-theme_override_constants/separation = 4
-
-[node name="GFTitle" type="Label" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/GeoFactorSection"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
-text = "地理因子（修饰/伸缩/点缓冲/点拖拽）——山脉湖泊大洋的气象修正；power/rand 为 JSON：修饰={thigh,tlow,cloud}，伸缩={scale_mul}，点缓冲={speed_mul,intercept}，点拖拽={drag_heading,drag_speed,drag_days}；接替因子 0.0.3"
-
-[node name="GFRows" type="VBoxContainer" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/GeoFactorSection"]
-layout_mode = 2
-theme_override_constants/separation = 4
-
-[node name="GFAddBtn" type="Button" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/GeoFactorSection"]
-layout_mode = 2
-text = "＋ 添加地理因子"
-
-[node name="GFSaveBtn" type="Button" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/GeoFactorSection"]
-layout_mode = 2
-text = "保存地理因子"
-
 [node name="RelSection" type="VBoxContainer" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm"]
 layout_mode = 2
 theme_override_constants/separation = 4
@@ -1657,6 +1661,26 @@ text = "✕路线"
 [node name="MapFacPick" type="OptionButton" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(170, 0)
+
+[node name="MapSvgLayerCheck" type="CheckBox" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+layout_mode = 2
+text = "SVG 资产层"
+
+[node name="MapSvgSpacePick" type="OptionButton" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(150, 0)
+
+[node name="MapSvgPick" type="OptionButton" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(150, 0)
+
+[node name="MapSvgAddBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+layout_mode = 2
+text = "＋资产"
+
+[node name="MapSvgDelBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+layout_mode = 2
+text = "✕资产"
 
 [node name="MapSaveLayerBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
 layout_mode = 2

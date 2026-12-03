@@ -7,31 +7,23 @@
 			],
 			"id": "Heuszai",
 			"life": {
-				"attack": 0.4,
-				"decay": 1.1,
-				"release": 1.2,
-				"sustain_days": 2.3,
-				"sustain_level": 0.768181818181818
+				"attack": 10,
+				"decay": 26,
+				"release": 29,
+				"sustain": 197
 			},
 			"origin": {
 				"lat_max": 45.0,
 				"lat_min": 20.0,
 				"p_per_day": 0.05,
 				"season": [
-					1.0,
-					12.0
+					5.0,
+					6.0
 				],
 				"where": "any"
 			},
-			"path_keyframes": [
-				{
-					"strength": 1.0,
-					"t": 0.0,
-					"x": 0.5,
-					"y": 0.5
-				}
-			],
 			"relations": [],
+			"routes": [],
 			"rules": {
 				"cloud": 0.0,
 				"rain_bias": 1.0,
