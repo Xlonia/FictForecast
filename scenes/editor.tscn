@@ -1464,6 +1464,18 @@ layout_mode = 2
 theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
 text = "运动路线：—（路线 v2/批M 折中关键帧：逐点 dur=到下一点小时数、w=实体随机偏差 km；加权多路径）"
 
+[node name="RouteBtnRow" type="HBoxContainer" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RouteInfoSection"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="FfvImportBtn" type="Button" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RouteInfoSection/RouteBtnRow"]
+layout_mode = 2
+text = "导入路线 SVG…"
+
+[node name="FfvExportBtn" type="Button" parent="Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RouteInfoSection/RouteBtnRow"]
+layout_mode = 2
+text = "导出路线 SVG…"
+
 [node name="MapTab" type="VBoxContainer" parent="Root/Column/Tabs"]
 layout_mode = 2
 theme_override_constants/separation = 8

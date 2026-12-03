@@ -205,6 +205,8 @@ var _rename_old := ""
 var _map_cities := {}        # 当前世界下的城市：id → 磁盘数据（_refresh_map_cities 时刷新）
 var _map_syncing := false    # 控件回填期间屏蔽 value_changed 回写
 var _map_dialog: FileDialog
+var _ffv_export_dialog: FileDialog  # 路线 SVG 导出（FFV：外来命名空间承载关键帧+拓展数据）
+var _ffv_import_dialog: FileDialog
 var _map_hover_ll := Vector2.ZERO   # 鼠标处经纬度（x=纬度 y=经度）
 var _map_hover_in := false          # 鼠标是否在参考图上下缘之间
 var _map_pan := Vector2.ZERO        # 视图中心相对图片中心的偏移（图片归一化单位）
@@ -289,6 +291,8 @@ var _ffw_import_dialog: FileDialog   # 导入 .ffw 内容包（拷进 data/ffmod
 @onready var phen_sus_lvl_spin: SpinBox = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins/PhenSusLvlSpin
 @onready var phen_release_spin: SpinBox = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/LifeSection/LifeSpins/PhenReleaseSpin
 @onready var route_info_label: Label = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RouteInfoSection/RouteInfoLabel
+@onready var ffv_import_btn: Button = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RouteInfoSection/RouteBtnRow/FfvImportBtn
+@onready var ffv_export_btn: Button = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RouteInfoSection/RouteBtnRow/FfvExportBtn
 @onready var clim_city_pick: OptionButton = $Root/Column/Tabs/ClimTab/ClimTop/ClimCityPick
 @onready var clim_add_btn: Button = $Root/Column/Tabs/ClimTab/ClimTop/ClimAddBtn
 @onready var clim_save_btn: Button = $Root/Column/Tabs/ClimTab/ClimTop/ClimSaveBtn
@@ -542,6 +546,8 @@ func _connect_signals() -> void:
 	map_route_add_btn.pressed.connect(_on_map_route_add)
 	map_route_del_btn.pressed.connect(_on_map_route_del)
 	map_save_layer_btn.pressed.connect(_on_map_save_layers)
+	ffv_import_btn.pressed.connect(_on_ffv_import_pick)
+	ffv_export_btn.pressed.connect(_on_ffv_export_pick)
 	clim_city_pick.item_selected.connect(_on_clim_city_picked)
 	clim_add_btn.pressed.connect(_on_clim_add_row)
 	clim_save_btn.pressed.connect(_on_clim_save)
@@ -2627,6 +2633,83 @@ func _on_loc_import() -> void:
 	_set_status(UiText.f("已导入 %d 条界面字符串（键 = 中文原文；留空 = 显示中文）", [added]))
 
 
+# ———————— 路线 SVG（FFV：外来命名空间承载关键帧+拓展数据；批N 批复）————————
+
+func _ffv_export_text() -> String:
+	var e := _current_phen()
+	if e.is_empty():
+		return ""
+	return FfvRoutes.export_svg(_routes_of(e))
+
+
+func _ffv_import_into_current(text: String) -> int:
+	var e := _current_phen()
+	if e.is_empty():
+		return -1
+	var routes: Array = FfvRoutes.import_svg(text)
+	if routes.is_empty():
+		return 0
+	if typeof(e.get("routes")) != TYPE_ARRAY:
+		e["routes"] = []
+	var arr: Array = e["routes"]
+	for r in routes:
+		_route_ann_sync(r)
+		arr.append(r)
+	_normalize_phen_doc(phen_data)
+	_update_route_info()
+	_refresh_map_layers()
+	return routes.size()
+
+
+func _on_ffv_export_pick() -> void:
+	var e := _current_phen()
+	if e.is_empty():
+		_set_status(UiText.t("先选择要导出的现象"))
+		return
+	if _routes_of(e).is_empty():
+		_set_status(UiText.t("该现象没有路线可导出——先到「地图」页·现象层添加"))
+		return
+	_ffv_export_dialog.current_file = str(e.get("id", "routes")) + ".svg"
+	_ffv_export_dialog.popup_centered(Vector2i(820, 560))
+
+
+func _on_ffv_export(path: String) -> void:
+	var svg := _ffv_export_text()
+	if svg.is_empty():
+		_set_status(UiText.t("该现象没有路线可导出"))
+		return
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		_set_status(UiText.f("写入失败：%s", [path]))
+		return
+	f.store_string(svg)
+	f.close()
+	_set_status(UiText.f("已导出 %d 条路线 → %s（ffv 命名空间携带 dur/w）",
+			[_routes_of(_current_phen()).size(), path]))
+
+
+func _on_ffv_import_pick() -> void:
+	if _current_phen().is_empty():
+		_set_status(UiText.t("先选择要导入路线的现象"))
+		return
+	_ffv_import_dialog.popup_centered(Vector2i(820, 560))
+
+
+func _on_ffv_import(path: String) -> void:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		_set_status(UiText.f("读取失败：%s", [path]))
+		return
+	var n := _ffv_import_into_current(f.get_as_text())
+	f.close()
+	if n < 0:
+		_set_status(UiText.t("先选择要导入路线的现象"))
+	elif n == 0:
+		_set_status(UiText.t("未在该 SVG 里找到路线（需要 path 元素带 d 属性）"))
+	else:
+		_set_status(UiText.f("已导入 %d 条路线（记得保存当前页）", [n]))
+
+
 # ———————— 系统本地化专用窗口（批L 批复：ui 组从本地化页剥离）————————
 
 var ui_loc_win: Window = null
@@ -4030,6 +4113,21 @@ func _build_map_tab() -> void:
 		_ffw_export_dialog.popup_centered(Vector2i(820, 560)))
 	ffw_import_btn.pressed.connect(func() -> void:
 		_ffw_import_dialog.popup_centered(Vector2i(820, 560)))
+	# 路线 SVG（FFV）导入/导出对话框
+	_ffv_export_dialog = FileDialog.new()
+	_ffv_export_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+	_ffv_export_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	_ffv_export_dialog.title = UiText.t("导出路线 SVG")
+	_ffv_export_dialog.filters = PackedStringArray([UiText.t("*.svg ; SVG 路线（FFV）")])
+	_ffv_export_dialog.file_selected.connect(_on_ffv_export)
+	add_child(_ffv_export_dialog)
+	_ffv_import_dialog = FileDialog.new()
+	_ffv_import_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	_ffv_import_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	_ffv_import_dialog.title = UiText.t("导入路线 SVG")
+	_ffv_import_dialog.filters = PackedStringArray([UiText.t("*.svg ; SVG 路线（FFV）")])
+	_ffv_import_dialog.file_selected.connect(_on_ffv_import)
+	add_child(_ffv_import_dialog)
 	# 开发辅助：FF_MAP_IMAGE=<图片路径> 启动时自动加载参考图
 	var env_map := OS.get_environment("FF_MAP_IMAGE")
 	if not env_map.is_empty():

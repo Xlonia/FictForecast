@@ -553,3 +553,17 @@ ui:
   保存层编辑: Save layer edits
   界面字符串（ui 组）的专用窗口：键清单 + 过滤 + 译文编辑；本地化页只保留命名组: Dedicated window for UI strings (ui group): key list + filter + translation editing; the localization page keeps naming groups only
   系统本地化…: System localization…
+  导入路线 SVG…: Import routes SVG…
+  导出路线 SVG…: Export routes SVG…
+  *.svg ; SVG 路线（FFV）: *.svg ; SVG routes (FFV)
+  导出路线 SVG: Export routes SVG
+  导入路线 SVG: Import routes SVG
+  先选择要导出的现象: Select the phenomenon to export first
+  该现象没有路线可导出——先到「地图」页·现象层添加: No routes to export - add some on the Map page, phenomena layer
+  该现象没有路线可导出: No routes to export
+  写入失败：%s: Write failed: %s
+  已导出 %d 条路线 → %s（ffv 命名空间携带 dur/w）: Exported %d routes -> %s (ffv namespace carries dur/w)
+  先选择要导入路线的现象: Select the phenomenon to import routes into first
+  读取失败：%s: Read failed: %s
+  未在该 SVG 里找到路线（需要 path 元素带 d 属性）: No routes found in this SVG (path elements with a d attribute are required)
+  已导入 %d 条路线（记得保存当前页）: Imported %d routes (remember to save the page)

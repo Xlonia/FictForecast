@@ -1508,6 +1508,22 @@ humidity,60,60,60,60
 			"旧路线无 ann → 时长按 speed_kmh 等速推导（20° ≈ 2226km / 10km/h ≈ %.0f h）" % th)
 	var pzero: Dictionary = eng._route_pos_time(rt, -5.0, [])
 	_check(absf(float(pzero.long) - 10.0) < 0.01, "负路径小时 → 首顶点（钳制）")
+	# —— FFV 路线 SVG（批N：外来命名空间承载关键帧+拓展数据）——
+	var src_routes := [{"d": "M 0.25,0.5 L 0.75,0.5", "weight": 1.5,
+			"ann": [{"dur": 24, "w": 0}, {"dur": 36, "w": 30}]}]
+	var svg_text: String = FfvRoutes.export_svg(src_routes)
+	var back: Array = FfvRoutes.import_svg(svg_text)
+	_check(back.size() == 1 and str(back[0]["d"]) == "M 0.25,0.5 L 0.75,0.5"
+			and absf(float(back[0]["weight"]) - 1.5) < 0.001
+			and int(back[0]["ann"][0]["dur"]) == 24 and int(back[0]["ann"][1]["w"]) == 30,
+			"FFV 路线 SVG 导出→导入回环一致（关键帧+拓展数据）")
+	_check(svg_text.contains("xmlns:ffv=") and svg_text.contains("<path"),
+			"FFV = 合法 SVG（渲染器按规范忽略 ffv: 拓展属性）")
+	var back0: Array = FfvRoutes.import_svg(
+			"<svg xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M 0.1,0.2 L 0.3,0.4\"/></svg>")
+	_check(back0.size() == 1 and (back0[0]["ann"] as Array).is_empty()
+			and absf(float(back0[0]["weight"]) - 1.0) < 0.001,
+			"无 ffv 标注的 SVG 也可导入（ann 留空 → 速度推导）")
 
 
 ## 32. 气候现象 M3：渐近补偿——补偿开 → 多年系综回归气候表；补偿关 → 现象推高均值。
