@@ -476,3 +476,6 @@ ui:
   汉字数字: Chinese numerals
   罗马数字: Roman numerals
   阿拉伯数字: Arabic numerals
+  月平滑强度——理想日曲线的过渡深度（1=彻底平滑无日阶跃，0=旧锐切）: Month blend strength — transition depth of the ideal-day curve (1 = fully smooth, no day-level jumps; 0 = legacy sharp)
+  气候稳定度——年平面噪声乘数（小=四平八稳，大=旱涝极端）: Climate stability — year-plane noise multiplier (low = even; high = drought/flood extremes)
+  现象包络平滑（天，高斯模糊 σ；0=关）: Phenomenon envelope smoothing (days, Gaussian σ; 0 = off)

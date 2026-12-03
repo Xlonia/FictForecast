@@ -61,15 +61,18 @@ func _init() -> void:
 	var d301 := WeatherEngine.next_date(2087, 2, 28)
 	_check(d301.month == 3 and d301.day == 1, "2087（平年）2 月 28 日次日为 3 月 1 日")
 
-	# —— 5. 跨月加权 ——
+	# —— 5. 理想日曲线（气候现象实现案 T2，批复 §五-8：任何一天不得有阶跃）——
 	var dec_high: float = cd.month_value("high_temp", 12)
 	var jan_high: float = cd.month_value("high_temp", 1)
+	var b_last: float = eng._blend("high_temp", 12, 31, 2087)
 	var b1: float = eng._blend("high_temp", 1, 1, 2087)
-	var expect1: float = lerpf(dec_high, jan_high, 0.5 / 7.5)
-	_check(is_equal_approx(b1, expect1),
-			"月初跨月加权 = lerp(12月, 1月, 1/15)（实际 %.2f vs %.2f）" % [b1, expect1])
+	_check(is_equal_approx(b_last, b1),
+			"月界两侧同值（12-31 = 1-01 = %.3f，无日阶跃）" % b_last)
+	_check(absf(b_last - 0.5 * (dec_high + jan_high)) < 0.05 * absf(dec_high - jan_high) + 0.01,
+			"月界权重 ≈ 0.5/0.5（跨月过渡到邻月）")
 	var b15: float = eng._blend("high_temp", 1, 15, 2087)
-	_check(is_equal_approx(b15, jan_high), "月中央取本月纯值")
+	_check(absf(b15 - jan_high) < 0.02 * absf(dec_high - jan_high) + 0.01,
+			"月中 ≈ 本月纯值（中心距残差可忽略）")
 
 	# —— 6. 确定性 ——
 	var a := eng.day_report(2087, 7, 15)
@@ -494,6 +497,7 @@ func _init() -> void:
 	_run_pseudo_section()
 	_run_batch_j_section()
 	_run_batch_k_section()
+	_run_phen_m1_section()
 	_finish()
 
 
@@ -1362,3 +1366,45 @@ func _run_batch_k_section() -> void:
 			"罗马数字词法（减写法，副历法下标）")
 	_check(AbsoluteCycles.hanzi_numeral(0) == "0" and AbsoluteCycles.roman_numeral(4000) == "4000",
 			"越界回退阿拉伯数字")
+
+
+## 30. 气候现象 M1：门限机制数学复核（批复 §五-2）+ 现象分担/倍乘行访问器。
+func _run_phen_m1_section() -> void:
+	# T5 恒等式：u~U(0,1)，u<τ 即雨，实际雨量=潜在量 L（月均值 rmean/(τ·days)）
+	# → E[月总量] = days·τ·L̄ = rmean 逐月精确；E[雨日数] = τ·days = raint。
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261203
+	var tau := 0.4
+	var days := 30
+	var rmean := 100.0
+	var lbar := rmean / (tau * days)
+	var tot_acc := 0.0
+	var rd_acc := 0.0
+	var months := 400
+	for k in months:
+		var tot := 0.0
+		var rd := 0.0
+		for d in days:
+			var l := rng.randf_range(lbar * 0.2, lbar * 1.8)
+			var u := rng.randf()
+			if u < tau:
+				tot += l
+				rd += 1.0
+		tot_acc += tot / float(months)
+		rd_acc += rd / float(months)
+	_check(absf(tot_acc - rmean) < 3.0,
+			"门限机制：400 月平均总量 %.2f ≈ rmean 100（恒等式成立）" % tot_acc)
+	_check(absf(rd_acc - tau * days) < 0.6,
+			"门限机制：400 月平均雨日 %.2f ≈ τ·days = 12" % rd_acc)
+	var cd := ClimateData.load_from_text(
+		"tmean,10,20,30,40
+raint,1,2,3,4
+现象分担-taifeng,0.1,0.5,0,0
+气候表现-taifeng,1.2,0.8,1,1
+", "pt")
+	_check(cd != null and absf(cd.phen_share("taifeng", 2) - 0.5) < 0.001,
+			"现象分担行解析（城市×月份，批复 §五-5）")
+	_check(absf(cd.phen_sensitivity("taifeng", 1) - 1.2) < 0.001, "气候表现倍乘行消费")
+	_check(cd.phen_ids().has("taifeng"), "分担现象 id 清单")
+	_check(cd.phen_share("none", 1) == 0.0 and cd.phen_sensitivity("none", 1) == 1.0,
+			"未声明现象 = 全背景 / 倍乘 1.0（向后兼容）")

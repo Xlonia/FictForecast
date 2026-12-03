@@ -251,6 +251,17 @@ layout_mode = 2
 max_value = 1.0
 step = 0.05
 
+[node name="LMonthBlend" type="Label" parent="Root/Column/Tabs/WorldTab/Form/ParamSection/Grid"]
+layout_mode = 2
+text = "月平滑强度——理想日曲线的过渡深度（1=彻底平滑无日阶跃，0=旧锐切）"
+
+[node name="WBlendSpin" type="SpinBox" parent="Root/Column/Tabs/WorldTab/Form/ParamSection/Grid"]
+custom_minimum_size = Vector2(110, 0)
+layout_mode = 2
+max_value = 1.0
+step = 0.05
+value = 1.0
+
 [node name="CityTab" type="VBoxContainer" parent="Root/Column/Tabs"]
 layout_mode = 2
 theme_override_constants/separation = 8
@@ -408,6 +419,34 @@ custom_minimum_size = Vector2(190, 0)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
 text = "时间系统 times"
+
+[node name="PhenRow" type="HBoxContainer" parent="Root/Column/Tabs/CityTab/Scroll/Form"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="StabKey" type="Label" parent="Root/Column/Tabs/CityTab/Scroll/Form/PhenRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "气候稳定度——年平面噪声乘数（小=四平八稳，大=旱涝极端）"
+
+[node name="StabSpin" type="SpinBox" parent="Root/Column/Tabs/CityTab/Scroll/Form/PhenRow"]
+layout_mode = 2
+min_value = 0.2
+max_value = 2.0
+step = 0.05
+value = 1.0
+
+[node name="SmoothKey" type="Label" parent="Root/Column/Tabs/CityTab/Scroll/Form/PhenRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "现象包络平滑（天，高斯模糊 σ；0=关）"
+
+[node name="PhenSmoothSpin" type="SpinBox" parent="Root/Column/Tabs/CityTab/Scroll/Form/PhenRow"]
+layout_mode = 2
+min_value = 0.0
+max_value = 30.0
+step = 0.5
+value = 0.0
 
 [node name="TimesPick" type="OptionButton" parent="Root/Column/Tabs/CityTab/Scroll/Form/SystemRow"]
 layout_mode = 2

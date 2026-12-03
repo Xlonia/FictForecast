@@ -178,3 +178,25 @@ func month_value(key: String, month: int) -> float:
 	if month > arr.size():
 		return NAN
 	return arr[month - 1]
+
+
+## 现象分担率（批K 气候现象实现案 §二-2，批复 §五-5：城市×月份、可编辑）——
+## CSV 行键 `现象分担-<现象id>`；缺行 = 0（全背景，向后兼容）。
+func phen_share(phen_id: String, month: int) -> float:
+	var v := month_value("现象分担-" + phen_id, month)
+	return clampf(v, 0.0, 1.0) if not is_nan(v) else 0.0
+
+
+## 现象影响倍乘（批D 前约定 `气候表现-<现象id>`，本轮正式消费）；缺行 = 1.0。
+func phen_sensitivity(phen_id: String, month: int) -> float:
+	var v := month_value("气候表现-" + phen_id, month)
+	return v if not is_nan(v) and v > 0.0 else 1.0
+
+
+## 该城市声明了分担的现象 id 列表（extra_keys 扫描）。
+func phen_ids() -> PackedStringArray:
+	var out := PackedStringArray()
+	for k in extra_keys:
+		if k.begins_with("现象分担-"):
+			out.append(k.trim_prefix("现象分担-"))
+	return out

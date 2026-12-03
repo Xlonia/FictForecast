@@ -95,6 +95,9 @@ var _form_syncing := false          # 表单回填期间屏蔽控件回写
 @onready var effect_add_btn: Button = $Root/Column/Tabs/CityTab/Scroll/Form/EffectSection/AddBtn
 @onready var alt_pick: OptionButton = $Root/Column/Tabs/CityTab/Scroll/Form/SystemRow/AltPick
 @onready var alt_sub_pick: OptionButton = $Root/Column/Tabs/CityTab/Scroll/Form/AltSubRow/AltSubPick
+@onready var stab_spin: SpinBox = $Root/Column/Tabs/CityTab/Scroll/Form/PhenRow/StabSpin
+@onready var phen_smooth_spin: SpinBox = $Root/Column/Tabs/CityTab/Scroll/Form/PhenRow/PhenSmoothSpin
+@onready var w_blend_spin: SpinBox = $Root/Column/Tabs/WorldTab/Form/ParamSection/Grid/WBlendSpin
 @onready var fest_boxes: VBoxContainer = $Root/Column/Tabs/CityTab/Scroll/Form/FestSection/Boxes
 
 # —— 历法页（批C：历法定义在世界、城市只引用；专有标签页）——
@@ -403,6 +406,13 @@ func _connect_signals() -> void:
 	w_total_spin.value_changed.connect(func(v: float) -> void: _on_world_param_changed("monthly_total_strength", v))
 	w_spread_spin.value_changed.connect(func(v: float) -> void: _on_world_param_changed("phenomena_spread_days", v))
 	w_comp_spin.value_changed.connect(func(v: float) -> void: _on_world_param_changed("annual_compensation", v))
+	w_blend_spin.value_changed.connect(func(v: float) -> void: _on_world_param_changed("month_blend", v))
+	stab_spin.value_changed.connect(func(v: float) -> void:
+		if not _form_syncing and not current_city.is_empty():
+			current_city["climate_stability"] = v)
+	phen_smooth_spin.value_changed.connect(func(v: float) -> void:
+		if not _form_syncing and not current_city.is_empty():
+			current_city["phen_smoothing"] = v)
 
 	# —— 城市页 ——
 	city_pick.item_selected.connect(_on_city_picked)
@@ -933,7 +943,7 @@ func _select_world(id: String) -> void:
 	seed_edit.editable = id != ""
 	_refresh_role_picks()
 	_sync_orbit_fields()
-	for sp in [w_temp_sigma_spin, w_smooth_spin, w_total_spin, w_spread_spin, w_comp_spin]:
+	for sp in [w_temp_sigma_spin, w_smooth_spin, w_total_spin, w_spread_spin, w_comp_spin, w_blend_spin]:
 		sp.editable = id != ""
 	# [m2.1 隐藏·下版本可能启用] axial_tilt_deg / day_hours 的回填行
 	w_temp_sigma_spin.value = float(current_world.get("month_temp_sigma", 2.2))
@@ -941,6 +951,7 @@ func _select_world(id: String) -> void:
 	w_total_spin.value = float(current_world.get("monthly_total_strength", 0.0))
 	w_spread_spin.value = float(current_world.get("phenomena_spread_days", 7.0))
 	w_comp_spin.value = float(current_world.get("annual_compensation", 0.0))
+	w_blend_spin.set_value_no_signal(float(current_world.get("month_blend", 1.0)))
 	_rebuild_time_rows()
 	_form_syncing = was
 	_sync_map_controls()
@@ -1155,6 +1166,8 @@ func _select_city(id: String) -> void:
 	_refresh_world_ref_pick()
 	_rebuild_system_picks()
 	_sync_alt_sub()
+	stab_spin.set_value_no_signal(float(current_city.get("climate_stability", 1.0)))
+	phen_smooth_spin.set_value_no_signal(float(current_city.get("phen_smoothing", 0.0)))
 	_rebuild_dict_rows(wall_rows, "wallpaper", UiText.t("壁纸路径，逗号分隔"))
 	_rebuild_dict_rows(effect_rows, "effects", UiText.t("效果标识，逗号分隔"))
 	_update_geo_inputs()

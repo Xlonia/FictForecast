@@ -29,10 +29,6 @@ extends RefCounted
 
 enum SkyKind { SUNNY, CLOUDY, RAINY }
 
-## 跨月加权窗口（天）：设计文档“两个月之间的 15 天取两个月加权值”。
-## 距月初/月末不足半窗时与相邻月份加权平均，月中央保持本月纯值。
-const BLEND_DAYS := 15.0
-
 # —— 日照 → 晴/阴标定（雨天由 raint 布局锁定，不在此列）——
 const SUNNY_BASE := 2.0   # p(晴) = (日日照 - SUNNY_BASE) / SUNNY_DIV，仅对非雨日
 const SUNNY_DIV := 9.0
@@ -209,8 +205,13 @@ func _generate_month(year: int, month: int, entry: Dictionary) -> Dictionary:
 	var rng_year := WorldRng.rng_from_seed(seeds.year_seed)
 	var rng_month := WorldRng.rng_from_seed(seeds.month_seed)
 
-	# —— 年度 / 月度差异（批复：每年每月同期波动）+ 城市图表随机面偏置 ——
-	var year_temp_a := rng_year.randfn(0.0, YEAR_TEMP_SIGMA)
+	# —— 年平面（气候现象实现案 T1，批复 §五-6/§二-11）：年度种子向量化——12 个月的
+	# 温度异常各自独立 randfn（随机带符号、不强制零和，多年渐近趋零），幅度乘城市
+	# 气候稳定度；降水比保持年尺度单值（旱年/涝年）。
+	var stability := clampf(float(city.get("climate_stability", 1.0)), 0.2, 2.0)
+	var year_temps := PackedFloat64Array()
+	for k in 12:
+		year_temps.append(rng_year.randfn(0.0, YEAR_TEMP_SIGMA) * stability)
 	var year_precip := clampf(1.0 + rng_year.randfn(0.0, YEAR_PRECIP_SIGMA)
 			+ _city_precip_bias(), 0.6, 1.5)
 	var month_temp_a := rng_month.randfn(0.0, MONTH_TEMP_SIGMA)
@@ -221,7 +222,7 @@ func _generate_month(year: int, month: int, entry: Dictionary) -> Dictionary:
 	var smoothing := clampf(_worldf("month_smoothing", 0.5), 0.0, 1.0)
 	var reconcile := clampf(_worldf("monthly_total_strength", 0.0), 0.0, 1.0)
 
-	# —— 1. 雨日布局（raint 锁定；月度种子洗牌）——
+	# —— 1. 雨日布局（raint 锁定；月度种子洗牌；M2 起由门限机制接替）——
 	var col := _col(entry)
 	var rain_target := clampi(roundi(_col_value_or("rain_days", col, 0.0)), 0, days)
 	var order := range(days)
@@ -234,7 +235,8 @@ func _generate_month(year: int, month: int, entry: Dictionary) -> Dictionary:
 	for i in rain_target:
 		rain_set[order[i] + 1] = true
 
-	# —— 月尺度气候目标 ——
+	# —— 月尺度气候目标（col 先于此处确定——年平面按气候列取当年该月异常）——
+	var year_temp_a: float = year_temps[clampi(col - 1, 0, 11)]
 	var rmean_total := maxf(_col_value_or("precip", col, 0.0) * year_precip, 0.0)
 	var snow_ratio := clampf(
 		_col_value_or("snow_days", col, 0.0) / maxf(_col_value_or("rain_days", col, 1.0), 1.0),
@@ -403,8 +405,11 @@ func _blend(key: String, month: int, day: int, year: int) -> float:
 			"days": _days_in_month(year, month)}, day, year)
 
 
-## 气候值插值（双轨）：历法轨道的邻月 = 年内布局相邻**有效**条目的气候列
-## （首尾跨年回卷到本年另一端；闰日这类短插入月天然几乎全窗口加权）。
+## 理想日曲线（气候现象实现案 T2，批复 §五-8「任何情况都不能在固定的某日做气温突变」）：
+## 距月中心越远越向邻月靠拢——月中 w=1、月界 w=0.5，smoothstep C1 连续且月界两侧对称
+## （上月末 = 0.5·A+0.5·B = 次月初）→ 全年逐日曲线无任何一天的阶跃。
+## 月平滑强度（world month_blend 0..1）缩放过渡深度：1=彻底平滑（默认），0=旧锐切（兼容逃生）。
+## 邻月口径不变：历法轨道取年内相邻**有效**条目的气候列（首尾跨年回卷）；公历兜底取 ±1 月。
 func _blend_entry(key: String, entry: Dictionary, day: int, year: int) -> float:
 	if climate == null:
 		return NAN
@@ -435,9 +440,12 @@ func _blend_entry(key: String, entry: Dictionary, day: int, year: int) -> float:
 		nb_col = _prev_month(month) if (day - 0.5) <= (days - day + 0.5) else _next_month(month)
 	var own := climate.month_value(key, own_col)
 	var neighbor := climate.month_value(key, nb_col)
-	var from_start := day - 0.5
-	var from_end := days - day + 0.5
-	var w_own := clampf(minf(from_start, from_end) / (BLEND_DAYS * 0.5), 0.0, 1.0)
+	# 距月中心的归一化距离 0（月中）…1（首末两日恰为 1——分母取 (days−1)/2），
+	# 边界日权重精确 0.5 → 月界两侧逐位相等且斜率为零（全局 C1，任何一天无阶跃）
+	var from_center := absf(float(day) - 0.5 * float(days + 1)) / maxf(1.0, 0.5 * float(days - 1))
+	var t := clampf(from_center, 0.0, 1.0)
+	var blend := clampf(_worldf("month_blend", 1.0), 0.0, 1.0)
+	var w_own := 1.0 - 0.5 * (t * t * (3.0 - 2.0 * t)) * blend
 	if is_nan(own):
 		return neighbor
 	if is_nan(neighbor):
