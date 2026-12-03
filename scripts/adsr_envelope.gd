@@ -1,4 +1,3 @@
-class_name AdsrEnvelope
 extends Control
 ## ADSR 包络可视化组件（批M 批复修正）：**命中城市后**对该城施加的气候变化强度包络。
 ## A/D/R = 整数小时（绝对时间）；S = 0..256 整数（S÷256 = 延音段相对最大力度的倍乘）；

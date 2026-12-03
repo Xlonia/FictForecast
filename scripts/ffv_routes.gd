@@ -1,4 +1,3 @@
-class_name FfvRoutes
 extends RefCounted
 ## FFV 路线交换格式（批N 批复：SVG 即 XML，原生支持外来命名空间扩展属性——渲染器按规范
 ## 忽略未知属性，所以不自立 .ffv 后缀，直接用合法 .svg 承载路线网的关键帧+拓展数据）。

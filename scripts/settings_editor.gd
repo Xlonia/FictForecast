@@ -327,7 +327,11 @@ var fac_faction_id := "" # 势力页当前势力 id
 var cal_entry_idx := -1  # 历法页当前 calendars 下标（与世界页共用 current_world 文档）
 var _cal_syncing := false
 var cal_gen_mode := 0  # 0 固定 / 1 数列 / 2 闰月·公转式 / 3 闰月·周期 / 4 表达式
-var adsr_widget: AdsrEnvelope = null
+# 批N 批复「不想再遇到」：运行时不依赖新增全局类的缓存注册（用户检出 .godot 缓存陈旧时
+# class_name 缺失会让整个脚本编译失败=页签变节点名/全下拉空）——一律用 preload 常量。
+const AdsrEnvelope := preload("res://scripts/adsr_envelope.gd")
+const FfvRoutes := preload("res://scripts/ffv_routes.gd")
+var adsr_widget = null  # AdsrEnvelope 实例（preload 常量）
 var gfac_data: Dictionary = {}   # Worlds/<w>.phenofactors.json 文档（现象页随世界加载）
 var _fest_syncing := false
 var _fac_syncing := false

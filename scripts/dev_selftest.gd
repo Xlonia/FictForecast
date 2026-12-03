@@ -1,4 +1,6 @@
 extends SceneTree
+
+const FfvRoutes := preload("res://scripts/ffv_routes.gd")
 ## 开发自检（不随游戏运行，headless 执行）：
 ##   godot --headless --path . --script res://scripts/dev_selftest.gd
 ## 覆盖：CSV 解析（两种列排布/表头跳过）、全年逐日生成、记录钳制、
