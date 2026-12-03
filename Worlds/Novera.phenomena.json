@@ -1,0 +1,52 @@
+{
+	"phenomena": [
+		{
+			"duration_hours": [
+				48.0,
+				96.0
+			],
+			"id": "Heuszai",
+			"life": {
+				"attack": 0.4,
+				"decay": 1.3,
+				"release": 1.6,
+				"sustain_days": 2.5,
+				"sustain_level": 0.75
+			},
+			"origin": {
+				"lat_max": 45.0,
+				"lat_min": 20.0,
+				"p_per_day": 0.05,
+				"season": [
+					1,
+					12
+				],
+				"where": "any"
+			},
+			"path_keyframes": [
+				{
+					"strength": 1.0,
+					"t": 0.0,
+					"x": 0.5,
+					"y": 0.5
+				}
+			],
+			"relations": [],
+			"rules": {
+				"cloud": 0.0,
+				"rain_bias": 1.0,
+				"temp_high": -6.0,
+				"temp_low": 4.0
+			},
+			"scale_km": 1000.0,
+			"shape": {
+				"axes_km": [
+					1000.0,
+					400.0
+				],
+				"type": "ellipse"
+			},
+			"speed_kmh": 10.0
+		}
+	]
+}

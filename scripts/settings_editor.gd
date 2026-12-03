@@ -1507,12 +1507,17 @@ func _cal_entry() -> Dictionary:
 
 func _rebuild_cal_entry_pick() -> void:
 	cal_entry_pick.clear()
-	var arr: Array = current_world.get("base_dates", [])
-	var cb := str(current_world.get("climate_base", ""))
+	var arr: Array = current_world.get("calendars", [])
+	var wa := str(current_world.get("anchor_calendar", ""))
+	var wc := str(current_world.get("world_core", ""))
 	for i in arr.size():
 		var e: Dictionary = arr[i]
 		var kind := UiText.t("规则历法") if e.has("rules") else UiText.t("公历锚定")
-		var base := UiText.t("［气候基准］") if str(e.get("id", "")) == cb else ""
+		var base := ""
+		if str(e.get("id", "")) == wa:
+			base = UiText.t("［世界锚定历］")
+		if str(e.get("id", "")) == wc:
+			base += UiText.t("［世界中核历］")
 		cal_entry_pick.add_item("%s（%s）%s" % [str(e.get("id", "")), kind, base], 0)
 		cal_entry_pick.set_item_metadata(i, i)
 	if cal_entry_idx >= 0 and cal_entry_idx < arr.size():

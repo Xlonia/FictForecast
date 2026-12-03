@@ -16,6 +16,8 @@ var can_edit := true
 
 const HANDLE_R := 7.0
 var _drag := -1  # 0=A 1=D 2=S(时长+电平) 3=R
+var _drag_start_mouse := Vector2.ZERO
+var _drag_start_vals := {}
 
 
 static func total_days(a: float, d: float, s_days: float, r: float) -> float:
@@ -94,13 +96,19 @@ func _draw() -> void:
 				tags[k], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.75, 0.8, 0.88))
 
 
+func _ready() -> void:
+	mouse_filter = MOUSE_FILTER_STOP  # 滚动容器内也要独占鼠标
+
+
+## 修复（用户报「一点就错位」）：按下只**选中**句柄并记录起始值；移动按**鼠标位移增量**
+## 改值（Δ拖拽）——点击不再把句柄瞬移到点击处；错位即消失。
 func _gui_input(event: InputEvent) -> void:
 	if not can_edit:
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			var best := -1
-			var best_d := 24.0
+			var best_d := HANDLE_R + 8.0
 			for k in _handles().size():
 				var h: Dictionary = _handles()[k]
 				var dist: float = Vector2(event.position - Vector2(_fx(h.x), _fy(h.y))).length()
@@ -109,29 +117,34 @@ func _gui_input(event: InputEvent) -> void:
 					best = k
 			_drag = best
 			if best >= 0:
-				_apply_drag(event.position)
+				_drag_start_mouse = event.position
+				_drag_start_vals = {"attack": attack, "decay": decay,
+						"sustain_level": sustain_level, "sustain_days": sustain_days,
+						"release": release}
 		else:
 			_drag = -1
 		accept_event()
 		queue_redraw()
 	elif event is InputEventMouseMotion and _drag >= 0:
-		_apply_drag(event.position)
+		var dt := _xf(event.position.x) - _xf(_drag_start_mouse.x)
+		var dl := _yf(event.position.y) - _yf(_drag_start_mouse.y)
+		var s: Dictionary = _drag_start_vals
+		var total0 := total_days(float(s.attack), float(s.decay), float(s.sustain_days), float(s.release))
+		match _drag:
+			0:
+				attack = clampf(float(s.attack) + dt, 0.1,
+						maxf(0.1, total0 - float(s.decay) - float(s.sustain_days) - float(s.release) - 0.2))
+			1:
+				decay = clampf(float(s.decay) + dt, 0.1,
+						maxf(0.1, total0 - float(s.attack) - float(s.sustain_days) - float(s.release) - 0.2))
+				sustain_level = clampf(float(s.sustain_level) + dl, 0.0, 1.0)
+			2:
+				sustain_days = clampf(float(s.sustain_days) + dt, 0.1,
+						maxf(0.1, total0 - float(s.attack) - float(s.decay) - float(s.release) - 0.2))
+				sustain_level = clampf(float(s.sustain_level) + dl, 0.0, 1.0)
+			3:
+				release = clampf(float(s.release) - dt, 0.1,
+						maxf(0.1, total0 - float(s.attack) - float(s.decay) - float(s.sustain_days) - 0.2))
+		changed.emit()
 		accept_event()
 		queue_redraw()
-
-
-func _apply_drag(pos: Vector2) -> void:
-	var t := maxf(0.05, _xf(pos.x))
-	var lvl := _yf(pos.y)
-	match _drag:
-		0:
-			attack = clampf(t, 0.1, maxf(0.1, _total() - decay - sustain_days - release - 0.2))
-		1:
-			decay = clampf(t - attack, 0.1, maxf(0.1, _total() - attack - sustain_days - release - 0.2))
-			sustain_level = lvl
-		2:
-			sustain_days = clampf(t - attack - decay, 0.1, maxf(0.1, _total() - attack - decay - release - 0.2))
-			sustain_level = lvl
-		3:
-			release = clampf(_total() - t, 0.1, maxf(0.1, _total() - attack - decay - sustain_days - 0.2))
-	changed.emit()
