@@ -2924,15 +2924,24 @@ func _rebuild_ui_loc_rows() -> void:
 	ui_loc_rows.move_child(head, 0)
 
 
+## 三列格式（批R 批复）：本地化键名 | 翻译参照（界面中文原文全文） | 本地化译文。
 func _make_ui_loc_row(key: String) -> HBoxContainer:
 	var box := HBoxContainer.new()
 	var key_label := Label.new()
 	key_label.text = key
 	key_label.tooltip_text = key
-	key_label.custom_minimum_size = Vector2(360, 0)
+	key_label.custom_minimum_size = Vector2(170, 0)
 	key_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var ref_label := Label.new()  # 翻译参照：原文全文（换行显示，译者有确切参照）
+	ref_label.text = key
+	ref_label.tooltip_text = key
+	ref_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ref_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ref_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ref_label.modulate = Color(0.72, 0.78, 0.88)
 	var value_edit := LineEdit.new()
 	value_edit.text = str(_ensure_lang_group(UiText.GROUP).get(key, ""))
+	value_edit.custom_minimum_size = Vector2(260, 0)
 	value_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if _loc_lang != "zh":
 		value_edit.placeholder_text = key  # 中文原文作参照
@@ -2944,6 +2953,7 @@ func _make_ui_loc_row(key: String) -> HBoxContainer:
 		_ensure_lang_group(UiText.GROUP).erase(key)
 		_rebuild_ui_loc_rows())
 	box.add_child(key_label)
+	box.add_child(ref_label)
 	box.add_child(value_edit)
 	box.add_child(del)
 	return box

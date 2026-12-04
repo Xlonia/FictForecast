@@ -563,7 +563,6 @@ ui:
   已导入 %d 条路线（记得保存当前页）: Imported %d routes (remember to save the page)
   ⚠ 启动未完成（页签显示原始名、部分下拉为空）——查日志里此行上方的 SCRIPT ERROR 定位出错的数据文件: ⚠ Startup incomplete (tabs show raw names, some dropdowns empty) - check the SCRIPT ERROR above this line in the log to locate the broken data file
   形状动态随机（km/时；每小时一帧随机向量，顶点最远距离=路线偏差 w）: Shape dynamic randomness (km/h; one random vector per hour-frame, vertex max distance = route deviation w)
-  离: Off
   中文是界面原文——措辞覆盖请用「系统本地化」窗口的添加/编辑: Chinese is the UI source - wording overrides live in the 'System localization' window (add/edit there)
   本体菜单与文案: Main app menus & copy
   编辑器代码: Editor code
@@ -595,3 +594,4 @@ ui:
   SVG 资产层: SVG asset layer
   ＋资产: ＋Asset
   ✕资产: ✕Asset
+  离(只读): Off (read-only)
