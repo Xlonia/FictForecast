@@ -309,6 +309,8 @@ var _ffw_import_dialog: FileDialog   # 导入 .ffw 内容包（拷进 data/ffmod
 @onready var map_svg_pick: OptionButton = $Root/Column/Tabs/MapTab/MapLayerRow/MapSvgPick
 @onready var map_svg_add_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapSvgAddBtn
 @onready var map_svg_del_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapSvgDelBtn
+@onready var map_edit_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapEditBtn
+@onready var map_cal_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapCalBtn
 @onready var rel_rows: VBoxContainer = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RelSection/RelRows
 @onready var rel_add_btn: Button = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RelSection/RelAddBtn
 @onready var ui_loc_btn: Button = $Root/Column/Tabs/LocTab/LocTop/UiLocBtn
@@ -563,6 +565,13 @@ func _connect_signals() -> void:
 	map_route_add_btn.pressed.connect(_on_map_route_add)
 	map_route_del_btn.pressed.connect(_on_map_route_del)
 	map_save_layer_btn.pressed.connect(_on_map_save_layers)
+	map_svg_layer_check.toggled.connect(_on_map_svg_layer_toggled)
+	map_svg_pick.item_selected.connect(_on_map_svg_picked)
+	map_svg_add_btn.pressed.connect(_on_map_svg_add)
+	map_svg_del_btn.pressed.connect(_on_map_svg_del)
+	map_edit_btn.pressed.connect(_on_map_edit_win)
+	map_cal_btn.pressed.connect(_on_map_cal_win)
+	_build_map_subwindows()
 	phen_shape_rand_spin.value_changed.connect(func(v: float) -> void: _phen_set("shape_rand_km", v))
 	phen_shape_asset_pick.item_selected.connect(func(idx: int) -> void:
 		_phen_set_shape("asset", str(phen_shape_asset_pick.get_item_metadata(idx)))
@@ -5054,6 +5063,71 @@ func _route_geo_target(route: Dictionary) -> Dictionary:
 			if typeof(a) == TYPE_DICTIONARY and str(a.get("id", "")) == aid:
 				return a
 	return route
+
+
+# —— 地图改版第一批（批复实现案）：页面只留层勾选与按钮；编辑控件迁入子窗口 ——
+
+var map_edit_win: Window = null
+var map_cal_win: Window = null
+var map_edit_rows: VBoxContainer = null
+
+
+func _map_win(title: String, size: Vector2i) -> Dictionary:
+	var win := Window.new()
+	win.title = UiText.t(title)
+	win.size = size
+	win.close_requested.connect(func() -> void: win.hide())
+	add_child(win)
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", 6)
+	win.add_child(box)
+	return {"win": win, "box": box}
+
+
+## 批复案第一批：节点编辑子窗（对象/路径/节点行）+ 标定子窗（点选/微调）；
+## 控件运行时从地图行迁入（onready 引用不变），页面本体只留层勾选+追加开关+按钮。
+func _build_map_subwindows() -> void:
+	if map_edit_win != null:
+		return
+	var e := _map_win("节点 / 路径编辑", Vector2i(920, 620))
+	map_edit_win = e["win"]
+	map_edit_rows = e["box"]
+	for n: Control in [map_phen_pick, map_route_pick, map_route_add_btn, map_route_del_btn,
+			map_fac_pick, map_svg_space_pick, map_svg_pick, map_svg_add_btn, map_svg_del_btn,
+			map_node_rows]:
+		var src := n.get_parent() as Container
+		if src != null:
+			src.remove_child(n)
+			map_edit_rows.add_child(n)
+	var hint := Label.new()
+	hint.text = UiText.t("拖地图句柄移动顶点；勾「点击地图=追加节点」后在图上加顶点；「保存层编辑」在地图页")
+	hint.modulate = Color(0.72, 0.78, 0.88)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	map_edit_rows.add_child(hint)
+	var c := _map_win("标定（赤道 / 0° 经线）", Vector2i(560, 300))
+	map_cal_win = c["win"]
+	var cbox: VBoxContainer = c["box"]
+	for n: Control in [map_pick_zero_btn, map_equator_btn]:
+		var src2 := n.get_parent() as Container
+		if src2 != null:
+			src2.remove_child(n)
+			cbox.add_child(n)
+	var chint := Label.new()
+	chint.text = UiText.t("先点「点选 0° 经线」或「点选赤道」，再在地图上点对应的线；像素线锚定与 ± 微调见第二批")
+	chint.modulate = Color(0.72, 0.78, 0.88)
+	chint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cbox.add_child(chint)
+
+
+func _on_map_edit_win() -> void:
+	_build_map_subwindows()
+	map_edit_win.popup_centered()
+
+
+func _on_map_cal_win() -> void:
+	_build_map_subwindows()
+	map_cal_win.popup_centered()
 
 
 # —— SVG 资产层（批Q 批复：SVG 独立存在、独立建/改/删，再分配给因子/运动/形状）——

@@ -1682,6 +1682,14 @@ text = "＋资产"
 layout_mode = 2
 text = "✕资产"
 
+[node name="MapEditBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+layout_mode = 2
+text = "节点编辑…"
+
+[node name="MapCalBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+layout_mode = 2
+text = "标定…"
+
 [node name="MapSaveLayerBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
 layout_mode = 2
 text = "保存层编辑"
