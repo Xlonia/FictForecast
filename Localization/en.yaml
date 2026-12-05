@@ -576,7 +576,6 @@ ui:
   路线（归一化 0..1）: Routes (normalized 0..1)
   因子（世界度）: Factors (world degrees)
   现象形状（本地 km）: Phenomenon shape (local km)
-  已建 SVG 资产：勾「点击地图=追加节点」后点出顶点；在因子/运动/形状配置里按 id 分配: SVG asset created: tick 'Click map = append node' to place vertices; assign by id in factor/movement/shape configs
   东km: East km
   北km: North km
   （经资产 %s）:  (via asset %s)
@@ -601,3 +600,31 @@ ui:
   先点「点选 0° 经线」或「点选赤道」，再在地图上点对应的线；像素线锚定与 ± 微调见第二批: First click 'Pick 0° meridian' or 'Pick equator', then click the corresponding line on the map; pixel-line anchoring and ± nudging come in batch 2
   节点编辑…: Node editing…
   标定…: Calibration…
+  编辑: Edit
+  ＋新建: ＋New
+  SVG 资源管理器: SVG asset manager
+  SVG 资源管理…: SVG asset manager…
+  SVG 是独立资源：点「编辑」到地图直接绘制，使用者只读查询: SVG assets are standalone resources: click 'Edit' to draw directly on the map; usage lookup is read-only
+  （还没有 SVG 资产——选空间后点「＋新建」）: (no SVG assets yet — pick a space and click '＋New')
+  （无使用者）: (unused)
+  （未选世界）: (no world selected)
+  （无资产——点「＋资产」新建）: (no assets — click '＋Asset' to create)
+  %d 点 · %d 处使用: '%d pts · used in %d place(s)'
+  现象 %s·路线: phenomenon %s · route
+  现象 %s·覆盖形状: phenomenon %s · coverage shape
+  因子 %s: factor %s
+  先在「世界」页选择世界，才能新建 SVG 资产: Select a world on the World page before creating SVG assets
+  勾选「SVG 资产层」并选择资产后再删除: Tick 'SVG asset layer' and select an asset before deleting
+  先在下拉框选择要删除的 SVG 资产: Select the SVG asset to delete in the dropdown first
+  已删除 SVG 资产（「保存层编辑」落盘；使用者查询请开「SVG 资源管理…」）: SVG asset deleted ('Save layer edits' writes to disk; check users via 'SVG asset manager…')
+  已新建并写盘 %s（空间 %s）——点「编辑」到地图绘制顶点: Created and saved %s (space %s) — click 'Edit' to draw vertices on the map
+  已选中 %s——在地图上拖句柄，或勾「点击地图=追加节点」后点击；改完点「保存层编辑」: '%s' selected — drag handles on the map, or tick 'Click map = append node' and click; finish with 'Save layer edits'
+  「%s」仍被使用，先解除分配再删除：%s: '%s' is still in use — unassign it before deleting: %s
+  已删除 %s（立即写盘）: Deleted %s (written to disk immediately)
+  已建 SVG 资产 %s（空间 %s）：勾「点击地图=追加节点」后点出顶点；在因子/运动/形状配置里按 id 分配；使用者/删除集中管理见「SVG 资源管理…」: SVG asset %s created (space %s): tick 'Click map = append node' to place vertices; assign by id in factor/movement/shape configs; users and deletion are managed in 'SVG asset manager…'
+  %s.svgassets.json（共 %d 项；管理器的新建/删除立即写盘；地图层顶点改动仍用「保存层编辑」）: '%s.svgassets.json (%d items; create/delete in the manager writes to disk immediately; vertex edits on the map layer still use ''Save layer edits'')'
+  预览：%s %s　｜　日期占位符 {y} {name} {m} {mm} {d} {dd} {wd} {gz}　｜　时间占位符 {H} {HH} {h12} {ampm} {m} {mm} {s} {ss}: 'Preview: %s %s | date placeholders {y} {name} {m} {mm} {d} {dd} {wd} {gz} | time placeholders {H} {HH} {h12} {ampm} {m} {mm} {s} {ss}'
+  日期 / 时间格式（时钟显示模板，全局偏好）: Date / time format (clock display templates, global preference)
+  时间格式: Time format
+  下午: PM
+  上午: AM

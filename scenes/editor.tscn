@@ -1690,6 +1690,10 @@ text = "节点编辑…"
 layout_mode = 2
 text = "标定…"
 
+[node name="MapSvgMgrBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+layout_mode = 2
+text = "SVG 资源管理…"
+
 [node name="MapSaveLayerBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
 layout_mode = 2
 text = "保存层编辑"
@@ -1755,6 +1759,47 @@ layout_mode = 2
 theme_override_colors/font_color = Color(0.55, 0.62, 0.72, 1)
 theme_override_font_sizes/font_size = 13
 text = "字体预览：0123 ABC ქართული"
+
+[node name="FmtSection" type="VBoxContainer" parent="Root/Column/Tabs/LocTab"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="FmtTitle" type="Label" parent="Root/Column/Tabs/LocTab/FmtSection"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "日期 / 时间格式（时钟显示模板，全局偏好）"
+
+[node name="DateFmtRow" type="HBoxContainer" parent="Root/Column/Tabs/LocTab/FmtSection"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="DateKey" type="Label" parent="Root/Column/Tabs/LocTab/FmtSection/DateFmtRow"]
+custom_minimum_size = Vector2(210, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "日期格式"
+
+[node name="DateEdit" type="LineEdit" parent="Root/Column/Tabs/LocTab/FmtSection/DateFmtRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="TimeFmtRow" type="HBoxContainer" parent="Root/Column/Tabs/LocTab/FmtSection"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="TimeKey" type="Label" parent="Root/Column/Tabs/LocTab/FmtSection/TimeFmtRow"]
+custom_minimum_size = Vector2(210, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.69, 0.8, 1)
+text = "时间格式"
+
+[node name="TimeEdit" type="LineEdit" parent="Root/Column/Tabs/LocTab/FmtSection/TimeFmtRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="FmtPreview" type="Label" parent="Root/Column/Tabs/LocTab/FmtSection"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.55, 0.62, 0.72, 1)
 
 [node name="LocTop" type="HBoxContainer" parent="Root/Column/Tabs/LocTab"]
 layout_mode = 2

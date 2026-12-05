@@ -7,10 +7,10 @@
 			],
 			"id": "Heuszai",
 			"life": {
-				"attack": 10,
-				"decay": 26,
-				"release": 29,
-				"sustain": 197
+				"attack": 35,
+				"decay": 50,
+				"release": 36,
+				"sustain": 127
 			},
 			"origin": {
 				"lat_max": 45.0,

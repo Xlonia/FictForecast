@@ -117,6 +117,11 @@ const WORLD_DEFAULTS := {
 ## 日期格式模板（批复：偏好设置可改）默认值；占位符见 AbsoluteCycles.format_date。
 const DEFAULT_DATE_FORMAT := "{y}年{name}{d}日 {wd}"
 
+## 时间格式模板（批T 批复「日期/时间格式」：与日期模板同级的全局偏好，本地化页可改）；
+## 占位符见 AbsoluteCycles.format_time——**一律带花括号**（不带花括号的文字按原样显示）。
+## 默认保持原时钟观感。
+const DEFAULT_TIME_FORMAT := "{HH}:{mm}:{ss}"
+
 const PREFS_DEFAULTS := {
 	"default_city": "",       # 偏好城市：启动时默认展示的城市 ID；留空 = 上次展示的城市
 	"last_city": "",          # 上次展示的城市 ID（程序自动记录，启动时用它回填）
@@ -126,6 +131,7 @@ const PREFS_DEFAULTS := {
 	"map_import_copy": true,  # 导入参考图时复制到工程 Maps/<世界>/（世界文件夹整体拷走即可分享）
 	"panel_opacity": 0.9,     # 界面背景不透明度 0..1（1 = 完全不透明）
 	"date_format": DEFAULT_DATE_FORMAT,  # 日期格式模板（批C 前置批复：偏好设置可改）
+	"time_format": DEFAULT_TIME_FORMAT,  # 时间格式模板（批T 批复：本地化页可改）
 	"festival_in_clock": true,  # 节日标注在日期后（批D 批复：由用户决定）
 	"cal_panel_ann": true,  # 日历面板副历法下标开关（批K 批复 1b：面板级，持久化）
 }
@@ -242,6 +248,11 @@ static func prefs_path() -> String:
 static func load_preferences() -> Dictionary:
 	var out := _load_json(prefs_path(), PREFS_DEFAULTS)
 	out["panel_opacity"] = clampf(float(out["panel_opacity"]), 0.0, 1.0)
+	# 时间模板旧值防御（批T 探针实锤的坑）：占位符一律带花括号，无 "{" 的存量值
+	# （旧默认或手误）按字面渲染成文字——回退到当前默认模板。
+	var tf := str(out.get("time_format", DEFAULT_TIME_FORMAT))
+	if not tf.contains("{"):
+		out["time_format"] = DEFAULT_TIME_FORMAT
 	return out
 
 

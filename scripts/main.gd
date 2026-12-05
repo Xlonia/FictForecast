@@ -400,7 +400,17 @@ func _update_clock() -> void:
 		var fests := _today_festival_names()
 		if not fests.is_empty():
 			line += "　" + "、".join(PackedStringArray(fests))
-	clock_label.text = line + "  " + ("%02d:%02d:%02d" % [dt.hour, dt.minute, dt.second])
+	clock_label.text = line + "  " + _clock_time_text(dt)
+
+
+## 时钟时间部分：按偏好模板渲染（批T 批复「日期/时间格式」；默认 HH:mm:ss 保持原观感）。
+func _clock_time_text(dt: Dictionary) -> String:
+	var fmt := str(prefs.get("time_format", SettingsStore.DEFAULT_TIME_FORMAT))
+	if fmt.strip_edges().is_empty():
+		fmt = SettingsStore.DEFAULT_TIME_FORMAT
+	var h := int(dt.hour)
+	var ampm := UiText.t("上午") if h < 12 else UiText.t("下午")
+	return AbsoluteCycles.format_time(fmt, h, int(dt.minute), int(dt.second), ampm)
 
 
 ## 时钟日期部分：按偏好模板渲染（批C 前置批复「偏好设置可改日期格式」）。

@@ -311,9 +311,13 @@ var _ffw_import_dialog: FileDialog   # 导入 .ffw 内容包（拷进 data/ffmod
 @onready var map_svg_del_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapSvgDelBtn
 @onready var map_edit_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapEditBtn
 @onready var map_cal_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapCalBtn
+@onready var map_svg_mgr_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapSvgMgrBtn
 @onready var rel_rows: VBoxContainer = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RelSection/RelRows
 @onready var rel_add_btn: Button = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/RelSection/RelAddBtn
 @onready var ui_loc_btn: Button = $Root/Column/Tabs/LocTab/LocTop/UiLocBtn
+@onready var loc_date_edit: LineEdit = $Root/Column/Tabs/LocTab/FmtSection/DateFmtRow/DateEdit
+@onready var loc_time_edit: LineEdit = $Root/Column/Tabs/LocTab/FmtSection/TimeFmtRow/TimeEdit
+@onready var loc_fmt_preview: Label = $Root/Column/Tabs/LocTab/FmtSection/FmtPreview
 @onready var map_phen_layer_check: CheckBox = $Root/Column/Tabs/MapTab/MapLayerRow/MapPhenLayerCheck
 @onready var map_fac_layer_check: CheckBox = $Root/Column/Tabs/MapTab/MapLayerRow/MapFacLayerCheck
 @onready var map_append_check: CheckBox = $Root/Column/Tabs/MapTab/MapLayerRow/MapAppendCheck
@@ -557,6 +561,11 @@ func _connect_signals() -> void:
 	phen_sus_lvl_spin.value_changed.connect(func(v: float) -> void: _phen_set_life("sustain", v))
 	phen_release_spin.value_changed.connect(func(v: float) -> void: _phen_set_life("release", v))
 	ui_loc_btn.pressed.connect(_on_ui_loc_open)
+	loc_date_edit.text = str(SettingsStore.load_preferences().get("date_format", SettingsStore.DEFAULT_DATE_FORMAT))
+	loc_time_edit.text = str(SettingsStore.load_preferences().get("time_format", SettingsStore.DEFAULT_TIME_FORMAT))
+	loc_date_edit.text_changed.connect(_on_loc_fmt_changed)
+	loc_time_edit.text_changed.connect(_on_loc_fmt_changed)
+	_show_fmt_preview()
 	map_phen_layer_check.toggled.connect(_on_map_phen_layer_toggled)
 	map_fac_layer_check.toggled.connect(_on_map_fac_layer_toggled)
 	map_phen_pick.item_selected.connect(_on_map_mphen_picked)
@@ -571,6 +580,7 @@ func _connect_signals() -> void:
 	map_svg_del_btn.pressed.connect(_on_map_svg_del)
 	map_edit_btn.pressed.connect(_on_map_edit_win)
 	map_cal_btn.pressed.connect(_on_map_cal_win)
+	map_svg_mgr_btn.pressed.connect(_on_svg_mgr_open)
 	_build_map_subwindows()
 	phen_shape_rand_spin.value_changed.connect(func(v: float) -> void: _phen_set("shape_rand_km", v))
 	phen_shape_asset_pick.item_selected.connect(func(idx: int) -> void:
@@ -2679,6 +2689,33 @@ func _on_use_lang() -> void:
 	p["ui_lang"] = _loc_lang
 	SettingsStore.save_preferences(p)
 	_apply_ui_language(_loc_lang)
+
+
+## 日期/时间格式（批T 批复：上「本地化」标签页本体——不再需要呼出偏好/系统窗口）。
+## 两行模板直接写全局偏好（user://preferences.json），主程序下次启动生效。
+func _on_loc_fmt_changed(_t: String) -> void:
+	var p := SettingsStore.load_preferences()
+	p["date_format"] = loc_date_edit.text
+	p["time_format"] = loc_time_edit.text
+	SettingsStore.save_preferences(p)
+	_show_fmt_preview()
+
+
+## 预览：固定样例值套当前模板（与偏好窗口同款样例；占位符清单随预览展示）。
+func _show_fmt_preview() -> void:
+	var df := loc_date_edit.text.strip_edges()
+	if df.is_empty():
+		df = SettingsStore.DEFAULT_DATE_FORMAT
+	var tf := loc_time_edit.text.strip_edges()
+	if tf.is_empty():
+		tf = SettingsStore.DEFAULT_TIME_FORMAT
+	var wd := UiText.t("周一")
+	var gz: String = AbsoluteCycles.ganzhi_from_unix(
+			AbsoluteCycles.days_from_civil(2026, 11, 30) * 86400)["name"]
+	var date_txt := AbsoluteCycles.format_date(df, 10226, 10, 24, UiText.f("%d月", [10]), wd, gz)
+	var time_txt := AbsoluteCycles.format_time(tf, 15, 9, 3, UiText.t("下午"))
+	loc_fmt_preview.text = UiText.f("预览：%s %s　｜　日期占位符 {y} {name} {m} {mm} {d} {dd} {wd} {gz}　｜　时间占位符 {H} {HH} {h12} {ampm} {m} {mm} {s} {ss}",
+			[date_txt, time_txt])
 
 
 ## 把程序里的界面中文原文加进当前语言的 ui 组（已有的不动；留空 = 显示中文）。
@@ -5076,6 +5113,7 @@ func _map_win(title: String, size: Vector2i) -> Dictionary:
 	var win := Window.new()
 	win.title = UiText.t(title)
 	win.size = size
+	win.visible = false  # 批T：仅按钮呼出——启动时不再自动出现（批T 用户反馈）
 	win.close_requested.connect(func() -> void: win.hide())
 	add_child(win)
 	var box := VBoxContainer.new()
@@ -5164,36 +5202,255 @@ func _on_map_svg_layer_toggled(on: bool) -> void:
 func _on_map_svg_picked(idx: int) -> void:
 	if _map_syncing:
 		return
-	_map_msvg = idx
+	_map_msvg = idx if idx < 0 or map_svg_pick.get_item_metadata(idx) == null \
+			else int(map_svg_pick.get_item_metadata(idx))  # 损坏条目跳行后：元数据 = 真实下标
 	_refresh_map_layers()
 
 
 func _on_map_svg_add() -> void:
-	if not _ed_map_fac_ok() or not _map_layer_svg:
+	if current_world_id.is_empty():
+		_set_status(UiText.t("先在「世界」页选择世界，才能新建 SVG 资产"))
 		return
+	if not _map_layer_svg:
+		map_svg_layer_check.set_pressed(true)  # 自动开层（原静默返回 = 新建第一步的坑，批T）
 	var space := "route"
 	if map_svg_space_pick.item_count > 0 and map_svg_space_pick.selected >= 0:
 		space = str(map_svg_space_pick.get_item_metadata(map_svg_space_pick.selected))
 	var arr := _svg_list()
 	if typeof(svg_doc.get("assets")) != TYPE_ARRAY:
 		svg_doc["assets"] = arr
-	var seed_pt := "0.5,0.5" if space == "route" else ("20,5" if space == "deg" else "0,0")
-	arr.append({"id": "svg%d" % (arr.size() + 1), "space": space,
-			"d": "M %s" % seed_pt})
+	var nid := _svg_next_id(arr)
+	arr.append({"id": nid, "space": space, "d": "M %s" % _svg_seed_pt(space)})
 	_map_msvg = arr.size() - 1
 	_refresh_map_layers()
-	_set_status(UiText.t("已建 SVG 资产：勾「点击地图=追加节点」后点出顶点；在因子/运动/形状配置里按 id 分配"))
+	_set_status(UiText.f("已建 SVG 资产 %s（空间 %s）：勾「点击地图=追加节点」后点出顶点；在因子/运动/形状配置里按 id 分配；使用者/删除集中管理见「SVG 资源管理…」",
+			[nid, space]))
 
 
 func _on_map_svg_del() -> void:
 	if not _ed_map_fac_ok() or not _map_layer_svg:
+		_set_status(UiText.t("勾选「SVG 资产层」并选择资产后再删除"))
 		return
 	var arr := _svg_list()
 	if _map_msvg < 0 or _map_msvg >= arr.size():
+		_set_status(UiText.t("先在下拉框选择要删除的 SVG 资产"))
 		return
 	arr.remove_at(_map_msvg)
 	_map_msvg = -1
 	_refresh_map_layers()
+	_set_status(UiText.t("已删除 SVG 资产（「保存层编辑」落盘；使用者查询请开「SVG 资源管理…」）"))
+
+
+# —— SVG 资源管理器（批T 批复：SVG 是独立资源——新建/打开编辑/查使用者/删除集中一窗）——
+
+var svg_mgr_win: Window = null
+var svg_mgr_rows: VBoxContainer = null
+var svg_mgr_space_pick: OptionButton = null
+
+
+func _on_svg_mgr_open() -> void:
+	if svg_mgr_win == null:
+		_build_svg_mgr_window()
+	_rebuild_svg_mgr_rows()
+	svg_mgr_win.popup_centered()
+
+
+func _build_svg_mgr_window() -> void:
+	svg_mgr_win = Window.new()
+	svg_mgr_win.title = UiText.t("SVG 资源管理器")
+	svg_mgr_win.size = Vector2i(780, 520)
+	svg_mgr_win.visible = false  # 仅按钮呼出（批T）
+	svg_mgr_win.close_requested.connect(func() -> void: svg_mgr_win.hide())
+	add_child(svg_mgr_win)
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.add_theme_constant_override("separation", 6)
+	svg_mgr_win.add_child(box)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 6)
+	svg_mgr_space_pick = OptionButton.new()
+	for sp in SVG_SPACES:
+		svg_mgr_space_pick.add_item(UiText.t(str(sp[1])), 0)
+		svg_mgr_space_pick.set_item_metadata(svg_mgr_space_pick.item_count - 1, str(sp[0]))
+	svg_mgr_space_pick.select(0)
+	top.add_child(svg_mgr_space_pick)
+	var add_btn := Button.new()
+	add_btn.text = UiText.t("＋新建")
+	add_btn.pressed.connect(_svg_mgr_create)
+	top.add_child(add_btn)
+	var hint := Label.new()
+	hint.text = UiText.t("SVG 是独立资源：点「编辑」到地图直接绘制，使用者只读查询")
+	hint.modulate = Color(0.72, 0.78, 0.88)
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	top.add_child(hint)
+	box.add_child(top)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(scroll)
+	svg_mgr_rows = VBoxContainer.new()
+	svg_mgr_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	svg_mgr_rows.add_theme_constant_override("separation", 4)
+	scroll.add_child(svg_mgr_rows)
+
+
+func _svg_space_label(code: String) -> String:
+	for pair in SVG_SPACES:
+		if str(pair[0]) == code:
+			return UiText.t(str(pair[1]))
+	return code
+
+
+func _svg_next_id(arr: Array) -> String:
+	var ids := {}
+	for a in arr:
+		if typeof(a) == TYPE_DICTIONARY:
+			ids[str(a.get("id", ""))] = true
+	var n := arr.size() + 1
+	while ids.has("svg%d" % n):
+		n += 1
+	return "svg%d" % n
+
+
+func _svg_seed_pt(space: String) -> String:
+	return "0.5,0.5" if space == "route" else ("20,5" if space == "deg" else "0,0")
+
+
+## SVG 资产使用者查询（批T 批复「查询其使用者」）：现象路线 / 现象覆盖形状 / 因子几何。
+func _svg_usage(aid: String) -> Array:
+	var out: Array = []
+	if aid.is_empty():
+		return out
+	for p in _phen_list():
+		if typeof(p) != TYPE_DICTIONARY:
+			continue  # 损坏条目跳过（批N 容错口径）
+		var pid := str(p.get("id", ""))
+		var routes: Variant = p.get("routes")
+		if typeof(routes) == TYPE_ARRAY:
+			for r in routes:
+				if typeof(r) == TYPE_DICTIONARY and str(r.get("asset", "")) == aid:
+					out.append(UiText.f("现象 %s·路线", [pid]))
+					break
+		var sh: Variant = p.get("shape")
+		if typeof(sh) == TYPE_DICTIONARY and str(sh.get("type", "")) == "svg" \
+				and str(sh.get("asset", "")) == aid:
+			out.append(UiText.f("现象 %s·覆盖形状", [pid]))
+	for f in _gf_list():
+		if typeof(f) != TYPE_DICTIONARY:
+			continue
+		var fsh: Variant = f.get("shape")
+		if typeof(fsh) == TYPE_DICTIONARY and str(fsh.get("asset", "")) == aid:
+			out.append(UiText.f("因子 %s", [str(f.get("id", ""))]))
+	return out
+
+
+func _rebuild_svg_mgr_rows() -> void:
+	if svg_mgr_rows == null:
+		return
+	_clear_children(svg_mgr_rows)
+	var head := Label.new()
+	head.text = UiText.f("%s.svgassets.json（共 %d 项；管理器的新建/删除立即写盘；地图层顶点改动仍用「保存层编辑」）",
+			[current_world_id if not current_world_id.is_empty() else UiText.t("（未选世界）"),
+			_svg_list().size()])
+	head.modulate = Color(0.75, 0.8, 0.88)
+	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	svg_mgr_rows.add_child(head)
+	var arr := _svg_list()
+	for i in arr.size():
+		var a: Dictionary = arr[i] if typeof(arr[i]) == TYPE_DICTIONARY else {}
+		if a.is_empty():
+			continue
+		svg_mgr_rows.add_child(_make_svg_mgr_row(i, a))
+	if arr.is_empty():
+		var empty := Label.new()
+		empty.text = UiText.t("（还没有 SVG 资产——选空间后点「＋新建」）")
+		empty.modulate = Color(0.72, 0.78, 0.88)
+		svg_mgr_rows.add_child(empty)
+
+
+func _make_svg_mgr_row(idx: int, a: Dictionary) -> HBoxContainer:
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	var aid := str(a.get("id", ""))
+	var id_lab := Label.new()
+	id_lab.text = aid
+	id_lab.tooltip_text = aid
+	id_lab.custom_minimum_size = Vector2(80, 0)
+	box.add_child(id_lab)
+	var sp_lab := Label.new()
+	sp_lab.text = _svg_space_label(_asset_space(a))
+	sp_lab.custom_minimum_size = Vector2(170, 0)
+	box.add_child(sp_lab)
+	var n_pts: int = WeatherEngine._parse_route_verts(str(a.get("d", "")))["verts"].size()
+	var info := Label.new()
+	var users := _svg_usage(aid)
+	info.text = UiText.f("%d 点 · %d 处使用", [n_pts, users.size()])
+	info.tooltip_text = "、".join(PackedStringArray(users)) if not users.is_empty() \
+			else UiText.t("（无使用者）")
+	info.modulate = Color(0.72, 0.78, 0.88) if users.is_empty() else Color(0.9, 0.85, 0.6)
+	info.custom_minimum_size = Vector2(120, 0)
+	box.add_child(info)
+	var edit_btn := Button.new()
+	edit_btn.text = UiText.t("编辑")
+	edit_btn.pressed.connect(func() -> void: _svg_mgr_edit(idx))
+	box.add_child(edit_btn)
+	var del_btn := Button.new()
+	del_btn.text = UiText.t("删除")
+	del_btn.pressed.connect(func() -> void: _svg_mgr_delete(idx))
+	box.add_child(del_btn)
+	return box
+
+
+## 新建（管理器内即建即写盘——SVG 是独立文件级资源）。
+func _svg_mgr_create() -> void:
+	if current_world_id.is_empty():
+		_set_status(UiText.t("先在「世界」页选择世界，才能新建 SVG 资产"))
+		return
+	var space := "route"
+	if svg_mgr_space_pick.item_count > 0 and svg_mgr_space_pick.selected >= 0:
+		space = str(svg_mgr_space_pick.get_item_metadata(svg_mgr_space_pick.selected))
+	var arr := _svg_list()
+	if typeof(svg_doc.get("assets")) != TYPE_ARRAY:
+		svg_doc["assets"] = arr
+	var nid := _svg_next_id(arr)
+	arr.append({"id": nid, "space": space, "d": "M %s" % _svg_seed_pt(space)})
+	SettingsStore.save_svg_assets(current_world_id, svg_doc)
+	_refresh_map_layers()
+	_rebuild_svg_mgr_rows()
+	_set_status(UiText.f("已新建并写盘 %s（空间 %s）——点「编辑」到地图绘制顶点", [nid, space]))
+
+
+## 打开编辑 = 选中到地图（SVG 直接在地图中编辑，批复口径）。
+func _svg_mgr_edit(idx: int) -> void:
+	var arr := _svg_list()
+	if idx < 0 or idx >= arr.size():
+		return
+	if not _map_layer_svg:
+		map_svg_layer_check.set_pressed(true)
+	_map_msvg = idx
+	_refresh_map_layers()
+	_set_status(UiText.f("已选中 %s——在地图上拖句柄，或勾「点击地图=追加节点」后点击；改完点「保存层编辑」",
+			[str((arr[idx] as Dictionary).get("id", ""))]))
+
+
+func _svg_mgr_delete(idx: int) -> void:
+	var arr := _svg_list()
+	if idx < 0 or idx >= arr.size():
+		return
+	var aid := str((arr[idx] as Dictionary).get("id", ""))
+	var users := _svg_usage(aid)
+	if not users.is_empty():
+		_set_status(UiText.f("「%s」仍被使用，先解除分配再删除：%s",
+				[aid, "、".join(PackedStringArray(users))]))
+		return
+	arr.remove_at(idx)
+	if _map_msvg == idx:
+		_map_msvg = -1
+	SettingsStore.save_svg_assets(current_world_id, svg_doc)
+	_refresh_map_layers()
+	_rebuild_svg_mgr_rows()
+	_set_status(UiText.f("已删除 %s（立即写盘）", [aid]))
 
 
 func _svg_draw_ll(v: Vector2, space: String, rect: Rect2, cfg: Dictionary, anchor: Vector2) -> Vector2:
@@ -5531,6 +5788,34 @@ func _refresh_map_layers() -> void:
 		_map_mfac = 0
 	if _map_mfac >= 0 and not fs.is_empty():
 		map_fac_pick.select(_map_mfac)
+	# SVG 空间下拉 + 资产下拉（批T 实锤：两者从未被填充过——空间永远空、资产永远选不回，
+	# 「绘制 SVG 连第一步都做不到」的直接原因）
+	if map_svg_space_pick.item_count == 0:
+		for sp in SVG_SPACES:
+			map_svg_space_pick.add_item(UiText.t(str(sp[1])), 0)
+			map_svg_space_pick.set_item_metadata(map_svg_space_pick.item_count - 1, str(sp[0]))
+		map_svg_space_pick.select(0)
+	map_svg_pick.clear()
+	var svs := _svg_list()
+	for sv_i in svs.size():
+		var sv: Dictionary = svs[sv_i] if typeof(svs[sv_i]) == TYPE_DICTIONARY else {}
+		if sv.is_empty():
+			continue
+		var sp2 := _asset_space(sv)
+		var sp_name := str(sv.get("id", ""))
+		for pair in SVG_SPACES:
+			if str(pair[0]) == sp2:
+				sp_name = UiText.f("%s（%s）", [str(sv.get("id", "")), UiText.t(str(pair[1]))])
+				break
+		map_svg_pick.add_item(sp_name, 0)
+		map_svg_pick.set_item_metadata(sv_i, sv_i)
+	if svs.is_empty():
+		map_svg_pick.add_item(UiText.t("（无资产——点「＋资产」新建）"), 0)
+		map_svg_pick.set_item_disabled(0, true)
+	else:
+		if _map_msvg < 0 or _map_msvg >= svs.size():
+			_map_msvg = 0
+		map_svg_pick.select(_map_msvg)
 	_map_syncing = was
 	_rebuild_map_node_rows()
 	_update_map_layer_hint()

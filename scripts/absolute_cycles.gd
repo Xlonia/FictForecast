@@ -55,6 +55,26 @@ static func format_date(fmt: String, year: int, month_i: int, day: int,
 	return out
 
 
+## 时间模板（批T 批复「日期/时间格式」：时间同样可配，与日期模板同级偏好）。占位符**一律带花括号**：
+## {H} 24 进制时 {HH} 补零 {h12} 12 进制 {ampm} 上午/下午 {m}/{mm} 分 {s}/{ss} 秒；
+## 不带花括号的文字按原样显示（探针实测：format_time("HH:mm:ss",…) 原样返回）。
+## 注意先长后短替换（{mm} 先于 {m}），与 format_date 同纪律。
+static func format_time(fmt: String, hour: int, minute: int, second: int, ampm_text: String) -> String:
+	var h12 := hour % 12
+	if h12 == 0:
+		h12 = 12
+	var out := fmt
+	out = out.replace("{ampm}", ampm_text)
+	out = out.replace("{h12}", str(h12))
+	out = out.replace("{HH}", "%02d" % hour)
+	out = out.replace("{mm}", "%02d" % minute)
+	out = out.replace("{ss}", "%02d" % second)
+	out = out.replace("{H}", str(hour))
+	out = out.replace("{m}", str(minute))
+	out = out.replace("{s}", str(second))
+	return out
+
+
 static func _days_from_unix(unix: int) -> int:
 	return int(floor(float(unix) / 86400.0))
 
