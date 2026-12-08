@@ -512,19 +512,11 @@ ui:
   运动路线：无（静止团块，出生纬度带随机）——到「地图」页·现象层添加路线: Movement routes: none (static blob, random birth latitude band) - add routes on the Map page, phenomena layer
   运动路线 %d 条（加权多路径；已标注时长合计 %.0f 小时，未标注段按速度推导）——到「地图」页·现象层编辑: %d movement routes (weighted multi-path; annotated durations total %.0f h, unannotated legs derive from speed) - edit on Map page, phenomena layer
   %s·路线%d: %s·route%d
-  因子几何顶点 %d 已移动（记得保存）: Factor geometry vertex %d moved (remember to save)
-  先选择要编辑的现象与路线（或点「＋路线」）: Select the phenomenon and route to edit first (or click '＋Route')
-  已追加路线节点（记得保存）: Route node appended (remember to save)
-  先选择要编辑的因子: Select the factor to edit first
-  已追加因子几何节点（记得保存）: Factor geometry node appended (remember to save)
   （该世界暂无现象——先到「现象」页创建）: (No phenomena in this world yet - create one on the Phenomena page)
   （需与「现象」页同一世界）: (Must be the same world as the Phenomena page)
   路线%d（权重 %.1f / 标注 %.0f 小时）: Route%d (weight %.1f / annotated %.0f h)
-  （无路线——点「＋路线」或开「点击=追加节点」）: (No routes - click '＋Route' or enable 'Click map = append node')
   （无地理因子——到「现象」页添加）: (No geo factors - add one on the Phenomena page)
   现象层/因子层编辑的是「现象页」当前世界的数据——请把两页选到同一个世界: Phenomena/factor layers edit the world currently selected on the Phenomena page - set both pages to the same world
-  现象层：拖路线顶点改路径、「点击=追加节点」加顶点、下方行改时长/偏差；因子层：拖几何顶点改形状: Phenomena layer: drag route vertices to reshape, 'Click map = append node' adds vertices, rows below edit duration/deviation; factor layer: drag geometry vertices to reshape
-  现象层：拖动路线顶点改路径；勾「点击=追加节点」后点地图加顶点；时长/偏差权重在下方行里改: Phenomena layer: drag route vertices to reshape; tick 'Click map = append node' then click the map to add vertices; durations/deviation weights edit in the rows below
   因子层：拖动几何顶点改形状（闭合=区域，开放=线条）；线条触发=实体路径穿过: Factor layer: drag geometry vertices to reshape (closed = region, open = line); line trigger = entity path crosses
   勾选「现象层」或「因子层」开始编辑: Tick 'Phenomena layer' or 'Factor layer' to start editing
   路线权重（多路径加权标号）: Route weight (multi-path weighted labeling)
@@ -533,7 +525,6 @@ ui:
   偏差km: Deviation km
   纬度: Lat
   经度: Long
-  已添加路线：勾选「点击=追加节点」后在地图上点出顶点: Route added: tick 'Click map = append node' then click the map to place vertices
   现象已保存；: Phenomena saved; 
   因子已保存；: Factors saved; 
   没有启用的图层可保存: No active layer to save
@@ -541,7 +532,6 @@ ui:
   运动路线：—（路线 v2/批M 折中关键帧：逐点 dur=到下一点小时数、w=实体随机偏差 km；加权多路径）: Movement routes: — (keyframe compromise: per-point dur = hours to next point, w = per-entity random deviation km; weighted multi-path)
   现象层（路线网）: Phenomena layer (route network)
   因子层: Factor layer
-  点击地图=追加节点: Click map = append node
   ＋路线: ＋Route
   ✕路线: ✕Route
   保存层编辑: Save layer edits
@@ -579,14 +569,9 @@ ui:
   东km: East km
   北km: North km
   （经资产 %s）:  (via asset %s)
-  路线 %d 顶点 %d 已移动%s（记得保存）: Route %d vertex %d moved%s (remember to save)
-  SVG 资产顶点 %d 已移动（记得保存）: SVG asset vertex %d moved (remember to save)
-  先选择要编辑的 SVG 资产（或点「＋资产」）: Select the SVG asset to edit first (or click '＋Asset')
-  已追加 SVG 资产节点（记得保存）: SVG asset node appended (remember to save)
   路线几何（SVG 资产分配）: Route geometry (SVG asset assignment)
   （内联）: (inline)
   资产 id（因子/运动/形状按此分配）: Asset id (assigned to factors/movement/shapes by this)
-  顶点编辑：拖地图句柄 / 「点击=追加节点」；空间=%s: Vertex editing: drag map handles / 'click = append node'; space=%s
   现象层需要与「现象」页选中的世界一致: Phenomena layer requires the world selected on the Phenomena page
   SVG 资产已保存；: SVG assets saved; 
   地理因子（世界所属；修饰/伸缩/点缓冲/点拖拽）——山脉湖泊大洋的气象修正；targets 为力度 JSON {现象id:力度}；几何从「地图」页·资产层分配；接替因子 0.0.3: Geo factors (world-owned; modify/scale/buffer/drag) - weather corrections by mountains/lakes/oceans; targets is a degree JSON {phen-id: degree}; geometry assigned from the Map page asset layer; succession 0.0.3
@@ -596,7 +581,6 @@ ui:
   离(只读): Off (read-only)
   节点 / 路径编辑: Nodes / paths editing
   标定（赤道 / 0° 经线）: Calibration (equator / 0° meridian)
-  拖地图句柄移动顶点；勾「点击地图=追加节点」后在图上加顶点；「保存层编辑」在地图页: Drag map handles to move vertices; tick 'Click map = append node' to add vertices on the map; 'Save layer edits' is on the map page
   先点「点选 0° 经线」或「点选赤道」，再在地图上点对应的线；像素线锚定与 ± 微调见第二批: First click 'Pick 0° meridian' or 'Pick equator', then click the corresponding line on the map; pixel-line anchoring and ± nudging come in batch 2
   节点编辑…: Node editing…
   标定…: Calibration…
@@ -618,13 +602,39 @@ ui:
   先在下拉框选择要删除的 SVG 资产: Select the SVG asset to delete in the dropdown first
   已删除 SVG 资产（「保存层编辑」落盘；使用者查询请开「SVG 资源管理…」）: SVG asset deleted ('Save layer edits' writes to disk; check users via 'SVG asset manager…')
   已新建并写盘 %s（空间 %s）——点「编辑」到地图绘制顶点: Created and saved %s (space %s) — click 'Edit' to draw vertices on the map
-  已选中 %s——在地图上拖句柄，或勾「点击地图=追加节点」后点击；改完点「保存层编辑」: '%s' selected — drag handles on the map, or tick 'Click map = append node' and click; finish with 'Save layer edits'
   「%s」仍被使用，先解除分配再删除：%s: '%s' is still in use — unassign it before deleting: %s
   已删除 %s（立即写盘）: Deleted %s (written to disk immediately)
-  已建 SVG 资产 %s（空间 %s）：勾「点击地图=追加节点」后点出顶点；在因子/运动/形状配置里按 id 分配；使用者/删除集中管理见「SVG 资源管理…」: SVG asset %s created (space %s): tick 'Click map = append node' to place vertices; assign by id in factor/movement/shape configs; users and deletion are managed in 'SVG asset manager…'
   %s.svgassets.json（共 %d 项；管理器的新建/删除立即写盘；地图层顶点改动仍用「保存层编辑」）: '%s.svgassets.json (%d items; create/delete in the manager writes to disk immediately; vertex edits on the map layer still use ''Save layer edits'')'
   预览：%s %s　｜　日期占位符 {y} {name} {m} {mm} {d} {dd} {wd} {gz}　｜　时间占位符 {H} {HH} {h12} {ampm} {m} {mm} {s} {ss}: 'Preview: %s %s | date placeholders {y} {name} {m} {mm} {d} {dd} {wd} {gz} | time placeholders {H} {HH} {h12} {ampm} {m} {mm} {s} {ss}'
   日期 / 时间格式（时钟显示模板，全局偏好）: Date / time format (clock display templates, global preference)
   时间格式: Time format
   下午: PM
   上午: AM
+  工具：选择（拖动编辑）: Tool: Select (drag to edit)
+  钢笔（单击角点 · 拖动=平滑锚）: Pen (click = corner · drag = smooth)
+  钢笔需要先选中几何：勾选层并选择路线/因子/资产: The pen needs a geometry target first: tick a layer and select a route/factor/asset
+  已落锚（继续单击/拖动；点起点圆圈闭合；「结束绘制」回选择）: Anchor placed (keep clicking/dragging; click the origin circle to close; 'End drawing' returns to Select)
+  选择：拖锚/柄编辑（选中锚才显示柄）；钢笔：单击=角点、按拖=平滑锚；「保存层编辑」在地图页: Select: drag anchors/handles to edit (handles show on the selected anchor only); Pen: click = corner, click-drag = smooth; 'Save layer edits' is on the map page
+  结束绘制（回选择）: End drawing (back to Select)
+  闭合路径: Close path
+  钢笔口诀：单击=角点锚；按下拖动=平滑锚（柄对称，PS 手感）；Alt+拖柄=断开对称；双击锚=平滑↔转角；悬停起点圆圈单击=闭合: Pen: click = corner anchor; press-drag = smooth anchor (mirrored handles, Photoshop feel); Alt+drag a handle = break symmetry; double-click an anchor = smooth/corner; click the origin circle to close
+  锚 %d → 转角: anchor %d → corner
+  锚 %d → 平滑（拖柄可调，Alt 断开对称）: anchor %d → smooth (drag handles to adjust; Alt breaks symmetry)
+  已删除锚（记得保存）: anchor deleted (remember to save)
+  至少 3 个锚才能闭合: at least 3 anchors are needed to close
+  路径已闭合: path already closed
+  已闭合路径（记得保存）: path closed (remember to save)
+  控制柄已调整（记得保存）: handle adjusted (remember to save)
+  已建 SVG 资产 %s（空间 %s）：选「钢笔」工具后单击/拖动画锚；在因子/运动/形状配置里按 id 分配；使用者/删除集中管理见「SVG 资源管理…」: SVG asset %s created (space %s): switch to the Pen tool and click/drag to place anchors; assign by id in factor/movement/shape configs; users and deletion are managed in 'SVG asset manager…'
+  已选中 %s——切「钢笔」工具单击/拖动画锚，或选择模式拖锚/柄编辑；改完点「保存层编辑」: '%s' selected — switch to the Pen tool and click/drag to draw, or drag anchors/handles in Select mode; finish with 'Save layer edits'
+  路线 %d 锚 %d 已移动%s（记得保存）: route %d anchor %d moved%s (remember to save)
+  SVG 资产锚 %d 已移动（记得保存）: SVG asset anchor %d moved (remember to save)
+  因子几何锚 %d 已移动（记得保存）: factor geometry anchor %d moved (remember to save)
+  （无路线——点「＋路线」后用钢笔画）: (no route — click '＋Route' then draw with the pen)
+  选择模式：拖锚/柄编辑、双击锚平滑↔转角；钢笔模式：单击/拖动画锚；下方行改时长/偏差: Select: drag anchors/handles, double-click an anchor for smooth/corner; Pen: click/drag to place anchors; durations/deviation in the rows below
+  现象层：选择模式拖锚编辑；切「钢笔」后单击/拖动续画；时长/偏差权重在下方行里改: Phenomena layer: drag anchors in Select mode; switch to Pen to continue drawing; durations/deviation weights in the rows below
+  锚编辑：选择模式拖锚/柄，或切「钢笔」画锚；空间=%s: Anchor editing: drag anchors/handles in Select mode, or draw with Pen; space=%s
+  平滑: Smooth
+  平滑↔转角：有柄=平滑，无柄=转角；画布双击锚同效: Smooth/corner: with handles = smooth, without = corner; double-clicking an anchor on the canvas does the same
+  删除锚（前后段自动缝合）: delete anchor (adjacent segments spliced)
+  已添加路线：切「钢笔」工具后在地图上单击/拖动画出锚: route added: switch to the Pen tool and click/drag anchors on the map

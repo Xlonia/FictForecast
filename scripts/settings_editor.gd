@@ -212,7 +212,10 @@ var _map_hover_in := false          # 鼠标是否在参考图上下缘之间
 var _map_pan := Vector2.ZERO        # 视图中心相对图片中心的偏移（图片归一化单位）
 var _map_zoom := 1.0                # 相对“适配视图”的放大倍率
 var _map_pick := ""                 # 点选模式："" | prime（0° 经线）| equator（赤道）
-var _map_drag := ""                 # 拖动中："" | pan | prime | equator | city
+var _map_tool := "select"           # 批U 工具模式："select"（选择/拖动编辑）| "pen"（钢笔）
+var _geo_sel := -1                  # 选中锚下标（控制柄只画在选中锚上——PS 口径）
+var _map_mouse_px := Vector2(-1, -1)  # 画布内鼠标像素（钢笔预览/闭合圈用；-1=画布外）
+var _map_drag := ""                 # 拖动中："" | pan | prime | equator | city | pen | ghandle
 var _map_drag_grab := Vector2.ZERO  # 平移：按下位置
 var _map_drag_start := Vector2.ZERO # 平移：按下时的 _map_pan
 var _map_drag_base := Vector2.ZERO  # 平移：按下时的图片显示尺寸
@@ -320,7 +323,7 @@ var _ffw_import_dialog: FileDialog   # 导入 .ffw 内容包（拷进 data/ffmod
 @onready var loc_fmt_preview: Label = $Root/Column/Tabs/LocTab/FmtSection/FmtPreview
 @onready var map_phen_layer_check: CheckBox = $Root/Column/Tabs/MapTab/MapLayerRow/MapPhenLayerCheck
 @onready var map_fac_layer_check: CheckBox = $Root/Column/Tabs/MapTab/MapLayerRow/MapFacLayerCheck
-@onready var map_append_check: CheckBox = $Root/Column/Tabs/MapTab/MapLayerRow/MapAppendCheck
+@onready var map_tool_pick: OptionButton = $Root/Column/Tabs/MapTab/MapLayerRow/MapToolPick
 @onready var map_phen_pick: OptionButton = $Root/Column/Tabs/MapTab/MapLayerRow/MapPhenPick
 @onready var map_route_pick: OptionButton = $Root/Column/Tabs/MapTab/MapLayerRow/MapRoutePick
 @onready var map_route_add_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapRouteAddBtn
@@ -581,6 +584,13 @@ func _connect_signals() -> void:
 	map_edit_btn.pressed.connect(_on_map_edit_win)
 	map_cal_btn.pressed.connect(_on_map_cal_win)
 	map_svg_mgr_btn.pressed.connect(_on_svg_mgr_open)
+	map_tool_pick.clear()
+	map_tool_pick.add_item(UiText.t("工具：选择（拖动编辑）"), 0)
+	map_tool_pick.add_item(UiText.t("钢笔（单击角点 · 拖动=平滑锚）"), 0)
+	map_tool_pick.item_selected.connect(func(idx: int) -> void:
+		_map_tool = "select" if idx == 0 else "pen"
+		_geo_sel = -1
+		map_view.queue_redraw())
 	_build_map_subwindows()
 	phen_shape_rand_spin.value_changed.connect(func(v: float) -> void: _phen_set("shape_rand_km", v))
 	phen_shape_asset_pick.item_selected.connect(func(idx: int) -> void:
@@ -621,6 +631,8 @@ func _connect_signals() -> void:
 	map_view.gui_input.connect(_on_map_gui_input)
 	map_view.mouse_exited.connect(func() -> void:
 		_map_hover_in = false
+		_map_mouse_px = Vector2(-1, -1)  # 画布外：收掉钢笔预览/闭合圈
+		map_view.queue_redraw()
 		_update_map_readout())
 
 	# —— 重命名（引用同步）——
@@ -3986,16 +3998,6 @@ func _route_ann_sync(route: Dictionary) -> void:
 	route["ann"] = ann
 
 
-## 顶点列 → SVG d（M/L 折线；可带 Z）。
-func _route_d_from_verts(verts: PackedVector2Array, closed: bool) -> String:
-	var parts := PackedStringArray()
-	for v in verts:
-		parts.append("%.4f,%.4f" % [v.x, v.y])
-	if parts.is_empty():
-		return ""
-	return "M " + " L ".join(parts) + (" Z" if closed else "")
-
-
 ## 地图窗编辑时把 ann 补齐成显式标注（时长按 speed_kmh 等速推导）——用户一旦在地图上
 ## 编辑该路线，时长即归用户所有。
 func _route_ann_backfill(route: Dictionary, speed_kmh: float) -> void:
@@ -4735,6 +4737,7 @@ func _draw_map_view() -> void:
 			map_view.draw_arc(pos, 11.0, 0, TAU, 24, Color(MAP_HANDLE, 0.95), 2.0)
 		var name := _zh_name("cities", str(id))
 		_draw_map_label(font, pos + Vector2(11, -7), name if not name.is_empty() else str(id), col)
+	_draw_geo_overlays()  # 批U：选中锚的控制柄 + 钢笔预览（画在图层之上）
 
 
 func _draw_map_label(font: Font, pos: Vector2, text: String, col: Color) -> void:
@@ -4799,6 +4802,14 @@ func _map_motion(pos: Vector2) -> void:
 		"city":
 			_map_drag_uv = _px_to_uv(pos, rect) + _map_drag_offset
 			map_view.queue_redraw()
+		"pen":
+			# 钢笔拖动：预览柄延伸（锚钉在按下处不动）
+			_map_drag_moved = maxf(_map_drag_moved, (pos - _map_drag_grab).length())
+			_map_drag_pt = _geo_uv_to_val(_px_to_uv(pos, rect), _geo_target())
+			map_view.queue_redraw()
+		"ghandle":
+			_map_drag_pt = _geo_uv_to_val(_px_to_uv(pos, rect), _geo_target())
+			map_view.queue_redraw()
 		"pnode", "fnode":
 			var uv := _px_to_uv(pos, rect) + _map_drag_uv_off
 			var lln := MapProjection.from_uv(uv, _map_cfg())
@@ -4821,6 +4832,9 @@ func _map_motion(pos: Vector2) -> void:
 			var uv := _px_to_uv(pos, rect)
 			_map_hover_in = uv.y >= 0.0 and uv.y <= 1.0
 			_map_hover_ll = MapProjection.from_uv(uv, _map_cfg())
+			_map_mouse_px = pos  # 钢笔预览/闭合圈用
+			if _map_tool == "pen":
+				map_view.queue_redraw()
 			map_view.mouse_default_cursor_shape = Control.CURSOR_DRAG if _map_hit(pos, rect) != "" else Control.CURSOR_ARROW
 	_update_map_readout()
 
@@ -4829,7 +4843,43 @@ func _map_press(mb: InputEventMouseButton) -> void:
 	var rect := _map_rect()
 	var cfg := _map_cfg()
 	if mb.double_click:
+		if _map_tool == "pen":
+			return  # 钢笔双击已按两次按下落了锚（PS 口径），不再复位视图
+		# D2：双击锚 = 平滑↔转角；空白处双击仍复位视图
+		var hd := _map_hit(mb.position, rect)
+		var kk := -1
+		if hd.begins_with("snode:") or hd.begins_with("fnode:"):
+			kk = int(hd.get_slice(":", 1))
+		elif hd.begins_with("pnode:"):
+			kk = int(hd.get_slice(":", 2))
+		if kk >= 0:
+			_geo_sel = kk
+			_geo_toggle_smooth(_geo_target(), kk)
+			return
 		_reset_map_view()
+		return
+	if _map_tool == "pen":
+		# 钢笔（PS 口径）：锚钉在按下处，拖出的是两侧对称柄；悬停起点圆圈=单击闭合
+		var tp := _geo_target()
+		if tp.is_empty():
+			_set_status(UiText.t("钢笔需要先选中几何：勾选层并选择路线/因子/资产"))
+			_map_drag = "pan"
+			_map_drag_grab = mb.position
+			_map_drag_start = _map_pan
+			_map_drag_base = rect.size
+			_map_drag_moved = 0.0
+			return
+		var parsedp: Dictionary = _parse_anchors(_geo_d(tp))
+		var anchp: Array = parsedp["anchors"]
+		if anchp.size() >= 3 and not bool(parsedp["closed"]) \
+				and _geo_val_to_px(anchp[0]["pos"], tp, rect).distance_to(mb.position) <= 11.0:
+			_pen_close(tp)
+			return
+		_map_drag = "pen"
+		_map_drag_grab = mb.position
+		_map_drag_start = _geo_uv_to_val(_px_to_uv(mb.position, rect), tp)  # 按下值=锚位置
+		_map_drag_pt = _map_drag_start
+		_map_drag_moved = 0.0
 		return
 	if _map_pick != "":
 		var uv := _px_to_uv(mb.position, rect)
@@ -4850,7 +4900,15 @@ func _map_press(mb: InputEventMouseButton) -> void:
 			_set_status(UiText.f("已把该行设为赤道：上缘 %.2f°、下缘 %.2f°（记得保存）", [cfg["lat_top"], cfg["lat_bottom"]]))
 		return
 	var hit := _map_hit(mb.position, rect)
-	if hit.begins_with("city:"):
+	if hit.begins_with("ghandle:"):
+		_map_drag = "ghandle"  # 选中锚的控制柄：拖动调整（无 Alt=对称，Alt=断开）
+		_map_drag_node = hit
+		var tgt := _geo_target()
+		var anch0: Array = _parse_anchors(_geo_d(tgt))["anchors"]
+		var a0: Dictionary = anch0[_geo_sel]
+		var side0 := hit.get_slice(":", 1)
+		_map_drag_pt = (a0["pos"] as Vector2) + (a0.get("h_" + side0, Vector2.ZERO) as Vector2)
+	elif hit.begins_with("city:"):
 		_map_drag = "city"
 		_map_drag_city = hit.substr(5)
 		map_city_id = _map_drag_city
@@ -4861,6 +4919,7 @@ func _map_press(mb: InputEventMouseButton) -> void:
 		_map_drag = "pnode"
 		_map_drag_node = hit
 		var pp := hit.substr(6).split(":")
+		_geo_sel = int(pp[1])  # 选中锚：控制柄画在这（批U）
 		var verts: PackedVector2Array = WeatherEngine._parse_route_verts(
 				str(_map_sel_routes()[int(pp[0])].get("d", "")))["verts"]
 		_map_drag_pt = verts[int(pp[1])]
@@ -4868,6 +4927,7 @@ func _map_press(mb: InputEventMouseButton) -> void:
 	elif hit.begins_with("snode:"):
 		_map_drag = "snode"
 		_map_drag_node = hit
+		_geo_sel = int(hit.substr(6))  # 选中锚：控制柄画在这（批U）
 		var rect0 := _map_rect()
 		_svg_drag_anchor = MapProjection.from_uv(_px_to_uv(map_view.size * 0.5, rect0), _map_cfg())
 		var a0 := _map_sel_asset()
@@ -4878,6 +4938,7 @@ func _map_press(mb: InputEventMouseButton) -> void:
 	elif hit.begins_with("fnode:"):
 		_map_drag = "fnode"
 		_map_drag_node = hit
+		_geo_sel = int(hit.substr(6))  # 选中锚：控制柄画在这（批U）
 		var f0 := _map_sel_factor()
 		var sh0: Dictionary = _factor_shape_entry(f0)
 		var verts0: PackedVector2Array = WeatherEngine._parse_route_verts(str(sh0.get("path", "")))["verts"]
@@ -4904,15 +4965,22 @@ func _map_press(mb: InputEventMouseButton) -> void:
 
 func _map_release(mb: InputEventMouseButton) -> void:
 	var was := _map_drag
+	var node := _map_drag_node
 	_map_drag = ""
 	_map_drag_node = ""
 	if was == "pan":
 		if _map_drag_moved < 4.0:
 			var uv := _px_to_uv(mb.position, _map_rect())
-			if map_append_check.pressed and not map_append_check.disabled and _map_append_node(uv):
-				pass  # 追加节点模式：点击地图 = 给选中路线/因子加顶点
-			else:
-				_click_place(uv)
+			if _map_tool == "select":
+				_click_place(uv)  # 选择模式下的空点 = 既有「点击定点」；钢笔在 press 分支自己结算
+	elif was == "pen":
+		var tr := _geo_target()
+		if not tr.is_empty():
+			var delta: Vector2 = (_map_drag_pt as Vector2) - (_map_drag_start as Vector2)
+			_pen_place(tr, _map_drag_start, delta if _map_drag_moved >= 4.0 else Vector2.ZERO)
+			_set_status(UiText.t("已落锚（继续单击/拖动；点起点圆圈闭合；「结束绘制」回选择）"))
+	elif was == "ghandle":
+		_geo_handle_writeback(node.get_slice(":", 1))
 	elif was == "pnode" or was == "fnode" or was == "snode":
 		_map_node_writeback(was)
 	elif was == "prime":
@@ -5139,10 +5207,29 @@ func _build_map_subwindows() -> void:
 			src.remove_child(n)
 			map_edit_rows.add_child(n)
 	var hint := Label.new()
-	hint.text = UiText.t("拖地图句柄移动顶点；勾「点击地图=追加节点」后在图上加顶点；「保存层编辑」在地图页")
+	hint.text = UiText.t("选择：拖锚/柄编辑（选中锚才显示柄）；钢笔：单击=角点、按拖=平滑锚；「保存层编辑」在地图页")
 	hint.modulate = Color(0.72, 0.78, 0.88)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	map_edit_rows.add_child(hint)
+	var prow := HBoxContainer.new()
+	prow.add_theme_constant_override("separation", 6)
+	var endp := Button.new()
+	endp.text = UiText.t("结束绘制（回选择）")
+	endp.pressed.connect(func() -> void:
+		map_tool_pick.select(0)
+		_map_tool = "select"
+		map_view.queue_redraw())
+	prow.add_child(endp)
+	var closep := Button.new()
+	closep.text = UiText.t("闭合路径")
+	closep.pressed.connect(func() -> void: _pen_close(_geo_target()))
+	prow.add_child(closep)
+	var phint := Label.new()
+	phint.text = UiText.t("钢笔口诀：单击=角点锚；按下拖动=平滑锚（柄对称，PS 手感）；Alt+拖柄=断开对称；双击锚=平滑↔转角；悬停起点圆圈单击=闭合")
+	phint.modulate = Color(0.72, 0.78, 0.88)
+	phint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	prow.add_child(phint)
+	map_edit_rows.add_child(prow)
 	var c := _map_win("标定（赤道 / 0° 经线）", Vector2i(560, 300))
 	map_cal_win = c["win"]
 	var cbox: VBoxContainer = c["box"]
@@ -5166,6 +5253,300 @@ func _on_map_edit_win() -> void:
 func _on_map_cal_win() -> void:
 	_build_map_subwindows()
 	map_cal_win.popup_centered()
+
+
+# —— 批U：锚模型（贝塞尔控制柄）与统一几何目标 ——
+
+## d → 锚模型 / 锚模型 → d（批U）：实现为 WeatherEngine 静态（selftest 直测）；
+## 编辑器留薄包装。
+func _parse_anchors(d: String) -> Dictionary:
+	return WeatherEngine._parse_anchors(d)
+
+
+func _d_from_anchors(anchors: Array, closed: bool, fmt: String) -> String:
+	return WeatherEngine._d_from_anchors(anchors, closed, fmt)
+
+
+## 当前统一几何目标（路线/SVG 资产/因子几何共用一套钢笔与选择交互）：
+## {kind: "phen"|"fac"|"svg", obj: Dictionary(承载 d/path 的字典), route: Dictionary(仅路线)}。
+## 优先级与 _map_hit 同序：现象路线 → 因子 → SVG 资产。
+func _geo_target() -> Dictionary:
+	if _map_layer_phen and _ed_map_phen_ok():
+		var route := _map_sel_route_dict()
+		if not route.is_empty():
+			return {"kind": "phen", "obj": _route_geo_target(route), "route": route}
+	if _map_layer_fac and _ed_map_fac_ok():
+		var f := _map_sel_factor()
+		if not f.is_empty():
+			var sh: Dictionary = f.get("shape", {}) if typeof(f.get("shape")) == TYPE_DICTIONARY else {}
+			if not sh.is_empty():
+				return {"kind": "fac", "obj": f, "route": {}}
+	if _map_layer_svg and _ed_map_fac_ok():
+		var a := _map_sel_asset()
+		if not a.is_empty():
+			return {"kind": "svg", "obj": a, "route": {}}
+	return {}
+
+
+func _geo_d(t: Dictionary) -> String:
+	if t.is_empty():
+		return ""
+	if str(t.get("kind")) == "fac":
+		var f: Dictionary = t["obj"]
+		var sh: Dictionary = f.get("shape", {}) if typeof(f.get("shape")) == TYPE_DICTIONARY else {}
+		return str(sh.get("path", ""))
+	return str((t["obj"] as Dictionary).get("d", ""))
+
+
+## 写回 d（路线未绑资产时写路线自身并同步 ann；绑资产写资产；因子写 shape.path）。
+func _geo_set_d(t: Dictionary, d: String) -> void:
+	if t.is_empty():
+		return
+	var kind := str(t.get("kind"))
+	var obj: Dictionary = t["obj"]
+	if kind == "fac":
+		if typeof(obj.get("shape")) != TYPE_DICTIONARY:
+			obj["shape"] = {}
+		obj["shape"]["path"] = d
+	elif kind == "phen":
+		var route: Dictionary = t["route"]
+		if obj != route and not str(obj.get("id", "")).is_empty():
+			obj["d"] = d  # 绑定的 SVG 资产承载几何；ann 仍在路线条目上
+			var ann_v: Variant = route.get("ann")
+			var ann: Array = ann_v if typeof(ann_v) == TYPE_ARRAY else []
+			if not ann.is_empty():
+				var vn: PackedVector2Array = WeatherEngine._parse_route_verts(d)["verts"]
+				while ann.size() < vn.size():
+					ann.append({"dur": 24, "w": 0})
+				while ann.size() > vn.size():
+					ann.pop_back()
+				route["ann"] = ann
+		else:
+			route["d"] = d
+			_route_ann_sync(route)
+	else:
+		obj["d"] = d
+
+
+func _geo_closed(t: Dictionary) -> bool:
+	return _geo_d(t).strip_edges().to_upper().ends_with("Z")
+
+
+## 空间口径：路线=route 归一化；因子=deg；资产=自身 space 字段。
+func _geo_space(t: Dictionary) -> String:
+	if t.is_empty():
+		return "route"
+	var kind := str(t.get("kind"))
+	if kind == "phen":
+		return "route"
+	if kind == "fac":
+		return "deg"
+	return _asset_space(t["obj"])
+
+
+func _geo_fmt(t: Dictionary) -> String:
+	var sp := _geo_space(t)
+	return "%.4f" if sp == "route" else ("%.2f" if sp == "km" else "%.3f")
+
+
+## 目标坐标 → 屏幕像素（各空间各自的换算，与图层绘制同式）。
+func _geo_val_to_px(v: Vector2, t: Dictionary, rect: Rect2) -> Vector2:
+	var sp := _geo_space(t)
+	var cfg := _map_cfg()
+	if sp == "route":
+		return _ll_px(_route_norm_to_ll(v, cfg).x, _route_norm_to_ll(v, cfg).y, rect, cfg)
+	if sp == "km":
+		var anchor := MapProjection.from_uv(_px_to_uv(map_view.size * 0.5, rect), cfg)
+		return _svg_draw_ll(v, "km", rect, cfg, anchor)
+	return _ll_px(v.y, v.x, rect, cfg)  # deg：(x=经度, y=纬度)
+
+
+## 屏幕像素(uv) → 目标坐标。
+func _geo_uv_to_val(uv: Vector2, t: Dictionary) -> Vector2:
+	var sp := _geo_space(t)
+	if sp == "route":
+		return _svg_uv_to_val(uv, "route", Vector2.ZERO)
+	if sp == "km":
+		var anchor := MapProjection.from_uv(_px_to_uv(map_view.size * 0.5, _map_rect()), _map_cfg())
+		return _svg_uv_to_val(uv, "km", anchor)
+	return _svg_uv_to_val(uv, "deg", Vector2.ZERO)
+
+
+## 锚平滑↔转角（D2：节点表按钮 + 画布双击同走这里）。平滑=沿邻锚方向合成对称柄
+## （长度取邻距的 0.45 倍封顶，确定性）；转角=收柄。
+func _geo_toggle_smooth(t: Dictionary, k: int) -> void:
+	if t.is_empty():
+		return
+	var parsed: Dictionary = _parse_anchors(_geo_d(t))
+	var anch: Array = parsed["anchors"]
+	var closed: bool = parsed["closed"]
+	if k < 0 or k >= anch.size():
+		return
+	var a: Dictionary = anch[k]
+	if (a["h_out"] as Vector2) != Vector2.ZERO or (a["h_in"] as Vector2) != Vector2.ZERO:
+		a["h_out"] = Vector2.ZERO
+		a["h_in"] = Vector2.ZERO
+		_set_status(UiText.f("锚 %d → 转角", [k]))
+	else:
+		var n := anch.size()
+		var has_prev := closed or k > 0
+		var has_next := closed or k < n - 1
+		var dir := Vector2.ZERO
+		var min_d := 1.0e9
+		if has_prev:
+			var pp: Vector2 = (anch[(k - 1 + n) % n]["pos"] as Vector2) - (a["pos"] as Vector2)
+			dir += pp
+			min_d = minf(min_d, pp.length())
+		if has_next:
+			var nn: Vector2 = (anch[(k + 1) % n]["pos"] as Vector2) - (a["pos"] as Vector2)
+			dir += nn
+			min_d = minf(min_d, nn.length())
+		if dir == Vector2.ZERO:
+			dir = Vector2(1, 0)
+		var h := dir.normalized() * (min_d * 0.45 if min_d < 1.0e8 else 1.0)
+		a["h_out"] = h
+		a["h_in"] = -h
+		_set_status(UiText.f("锚 %d → 平滑（拖柄可调，Alt 断开对称）", [k]))
+	_geo_set_d(t, _d_from_anchors(anch, closed, _geo_fmt(t)))
+	_refresh_map_layers()
+
+
+## 删锚（前后段自动缝合；锚模型重发 d，曲线柄保留）。
+func _geo_delete_anchor(t: Dictionary, k: int) -> void:
+	if t.is_empty():
+		return
+	var parsed: Dictionary = _parse_anchors(_geo_d(t))
+	var anch: Array = parsed["anchors"]
+	if k < 0 or k >= anch.size() or anch.size() <= 1:
+		return
+	anch.remove_at(k)
+	_geo_set_d(t, _d_from_anchors(anch, parsed["closed"], _geo_fmt(t)))
+	if _geo_sel >= anch.size():
+		_geo_sel = -1
+	_refresh_map_layers()
+	_set_status(UiText.t("已删除锚（记得保存）"))
+
+
+## 钢笔落锚：pos=按下点（PS 口径：锚钉在按下处，拖出的是柄）。
+## smooth_handle=Vector2.ZERO → 角点；否则 h_out=smooth_handle、h_in=−smooth_handle。
+func _pen_place(t: Dictionary, pos: Vector2, smooth_handle: Vector2) -> void:
+	if t.is_empty():
+		return
+	var parsed: Dictionary = _parse_anchors(_geo_d(t))
+	var anch: Array = parsed["anchors"]
+	anch.append({"pos": pos, "h_out": smooth_handle, "h_in": -smooth_handle})
+	_geo_set_d(t, _d_from_anchors(anch, false, _geo_fmt(t)))
+	_geo_sel = anch.size() - 1
+	_refresh_map_layers()
+
+
+## 闭合路径（Z）。
+func _pen_close(t: Dictionary) -> void:
+	if t.is_empty():
+		return
+	var parsed: Dictionary = _parse_anchors(_geo_d(t))
+	if (parsed["anchors"] as Array).size() < 3:
+		_set_status(UiText.t("至少 3 个锚才能闭合"))
+		return
+	if bool(parsed["closed"]):
+		_set_status(UiText.t("路径已闭合"))
+		return
+	_geo_set_d(t, _d_from_anchors(parsed["anchors"], true, _geo_fmt(t)))
+	_refresh_map_layers()
+	_set_status(UiText.t("已闭合路径（记得保存）"))
+
+
+## 选中锚的控制柄命中（柄只画在选中锚上——PS 口径）。
+func _map_hit_geo_handle(pos: Vector2, rect: Rect2) -> String:
+	var t := _geo_target()
+	if t.is_empty() or _geo_sel < 0:
+		return ""
+	var anch: Array = _parse_anchors(_geo_d(t))["anchors"]
+	if _geo_sel >= anch.size():
+		return ""
+	var a: Dictionary = anch[_geo_sel]
+	for side in ["out", "in"]:
+		var h: Vector2 = a.get("h_" + side, Vector2.ZERO)
+		if h == Vector2.ZERO:
+			continue
+		var tip := _geo_val_to_px((a["pos"] as Vector2) + h, t, rect)
+		if tip.distance_to(pos) <= 8.0:
+			return "ghandle:" + side
+	return ""
+
+
+## 控制柄拖动写回：无 Alt=对称（对侧镜像——PS 再次拖动恢复对称）；Alt（D1）=断开只动一侧。
+func _geo_handle_writeback(side: String) -> void:
+	var t := _geo_target()
+	if t.is_empty() or _geo_sel < 0:
+		return
+	var parsed: Dictionary = _parse_anchors(_geo_d(t))
+	var anch: Array = parsed["anchors"]
+	if _geo_sel >= anch.size():
+		return
+	var a: Dictionary = anch[_geo_sel]
+	var h: Vector2 = (_map_drag_pt as Vector2) - (a["pos"] as Vector2)
+	a["h_" + side] = h
+	if not Input.is_key_pressed(KEY_ALT):
+		a["h_in" if side == "out" else "out"] = -h
+	_geo_set_d(t, _d_from_anchors(anch, parsed["closed"], _geo_fmt(t)))
+	_refresh_map_layers()
+	_set_status(UiText.t("控制柄已调整（记得保存）"))
+
+
+## 画布叠加层：选中锚的方向线+柄圆点；钢笔的起点闭合圈与橡皮筋/曲线预览。
+func _draw_geo_overlays() -> void:
+	if _map_tool == "select" and _geo_sel < 0:
+		return
+	var rect := _map_rect()
+	if rect.size == Vector2.ZERO:
+		return
+	var t := _geo_target()
+	if t.is_empty():
+		return
+	var parsed: Dictionary = _parse_anchors(_geo_d(t))
+	var anch: Array = parsed["anchors"]
+	if anch.is_empty():
+		return
+	if _map_tool == "select" and _geo_sel >= 0 and _geo_sel < anch.size():
+		var a: Dictionary = anch[_geo_sel]
+		var ap: Vector2 = _geo_val_to_px(a["pos"], t, rect)
+		for side in ["out", "in"]:
+			var h: Vector2 = a.get("h_" + side, Vector2.ZERO)
+			if h == Vector2.ZERO:
+				continue
+			var tip := _geo_val_to_px((a["pos"] as Vector2) + h, t, rect)
+			map_view.draw_line(ap, tip, Color(0.95, 0.85, 0.4, 0.9), 1.2)
+			map_view.draw_circle(tip, 4.0, Color(0.95, 0.85, 0.4))
+		map_view.draw_rect(Rect2(ap - Vector2(5, 5), Vector2(10, 10)), Color(0.98, 0.95, 0.75), false, 2.0)
+	if _map_tool == "pen" and not bool(parsed["closed"]):
+		# 起点闭合指示（≥3 锚才可闭合）
+		if anch.size() >= 3 and _map_mouse_px.x >= 0:
+			var fp := _geo_val_to_px(anch[0]["pos"], t, rect)
+			var near := fp.distance_to(_map_mouse_px) <= 11.0
+			map_view.draw_arc(fp, 8.0, 0.0, TAU, 24,
+					Color(1, 1, 1, 0.95) if near else Color(1, 1, 1, 0.4), 1.6)
+		# 橡皮筋：末锚 → 鼠标
+		var last: Dictionary = anch[anch.size() - 1]
+		if _map_mouse_px.x >= 0:
+			map_view.draw_line(_geo_val_to_px(last["pos"], t, rect), _map_mouse_px,
+					Color(1, 1, 1, 0.35), 1.0)
+		# 拖动中的平滑锚预览：锚钉在按下处，柄拖到鼠标；c2=按下点−delta；8 采样同引擎
+		if _map_drag == "pen":
+			var delta: Vector2 = (_map_drag_pt as Vector2) - (_map_drag_start as Vector2)
+			var c1: Vector2 = (last["pos"] as Vector2) + (last.get("h_out", Vector2.ZERO) as Vector2)
+			var c2: Vector2 = (_map_drag_start as Vector2) - delta
+			var prev_px := _geo_val_to_px(last["pos"], t, rect)
+			for s in 8:
+				var u := (s + 1) / 8.0
+				var q := (last["pos"] as Vector2).lerp(c1, u).lerp(c1.lerp(c2, u), u)
+				var cur := q.lerp(c2.lerp(_map_drag_start, u), u)
+				var px := _geo_val_to_px(cur, t, rect)
+				map_view.draw_line(prev_px, px, Color(1, 1, 1, 0.7), 1.4)
+				prev_px = px
+			map_view.draw_line(_geo_val_to_px(_map_drag_start, t, rect),
+					_geo_val_to_px((_map_drag_start as Vector2) + delta, t, rect),
+					Color(0.95, 0.85, 0.4, 0.9), 1.2)
 
 
 # —— SVG 资产层（批Q 批复：SVG 独立存在、独立建/改/删，再分配给因子/运动/形状）——
@@ -5223,7 +5604,7 @@ func _on_map_svg_add() -> void:
 	arr.append({"id": nid, "space": space, "d": "M %s" % _svg_seed_pt(space)})
 	_map_msvg = arr.size() - 1
 	_refresh_map_layers()
-	_set_status(UiText.f("已建 SVG 资产 %s（空间 %s）：勾「点击地图=追加节点」后点出顶点；在因子/运动/形状配置里按 id 分配；使用者/删除集中管理见「SVG 资源管理…」",
+	_set_status(UiText.f("已建 SVG 资产 %s（空间 %s）：选「钢笔」工具后单击/拖动画锚；在因子/运动/形状配置里按 id 分配；使用者/删除集中管理见「SVG 资源管理…」",
 			[nid, space]))
 
 
@@ -5430,7 +5811,7 @@ func _svg_mgr_edit(idx: int) -> void:
 		map_svg_layer_check.set_pressed(true)
 	_map_msvg = idx
 	_refresh_map_layers()
-	_set_status(UiText.f("已选中 %s——在地图上拖句柄，或勾「点击地图=追加节点」后点击；改完点「保存层编辑」",
+	_set_status(UiText.f("已选中 %s——切「钢笔」工具单击/拖动画锚，或选择模式拖锚/柄编辑；改完点「保存层编辑」",
 			[str((arr[idx] as Dictionary).get("id", ""))]))
 
 
@@ -5529,15 +5910,6 @@ func _svg_uv_to_val(uv: Vector2, space: String, anchor: Vector2) -> Vector2:
 	return Vector2(ll2.y, ll2.x)  # deg (经度, 纬度)
 
 
-func _svg_write_d(a: Dictionary, verts: PackedVector2Array) -> void:
-	var fmt := "%.4f" if _asset_space(a) == "route" else ("%.2f" if _asset_space(a) == "km" else "%.3f")
-	var parts := PackedStringArray()
-	for v in verts:
-		parts.append("%s,%s" % [fmt % v.x, fmt % v.y])
-	var closed := str(a.get("d", "")).strip_edges().to_upper().ends_with("Z")
-	a["d"] = "M " + " L ".join(parts) + (" Z" if closed else "")
-
-
 ## 资产顶点行（复用路线行机械；km 空间行显示东/北 km）
 func _make_svg_vertex_row(a: Dictionary, verts: PackedVector2Array, k: int) -> HBoxContainer:
 	var box := HBoxContainer.new()
@@ -5563,12 +5935,13 @@ func _make_svg_vertex_row(a: Dictionary, verts: PackedVector2Array, k: int) -> H
 		ns.max_value = 20000.0
 		ns.step = 1.0
 		ns.value = verts[k].y
+		var tg: Dictionary = {"kind": "svg", "obj": a, "route": {}}
 		var write := func(_v: float) -> void:
-			var vs: PackedVector2Array = WeatherEngine._parse_route_verts(str(a.get("d", "")))["verts"]
-			if k >= vs.size():
+			var anch: Array = _parse_anchors(_geo_d(tg))["anchors"]
+			if k >= anch.size():
 				return
-			vs[k] = Vector2(es.value, ns.value)
-			_svg_write_d(a, vs)
+			anch[k]["pos"] = Vector2(es.value, ns.value)
+			_geo_set_d(tg, _d_from_anchors(anch, _geo_closed(tg), _geo_fmt(tg)))
 			map_view.queue_redraw()
 		es.value_changed.connect(write)
 		ns.value_changed.connect(write)
@@ -5580,17 +5953,7 @@ func _make_svg_vertex_row(a: Dictionary, verts: PackedVector2Array, k: int) -> H
 		pos_lab.custom_minimum_size = Vector2(110, 0)
 		pos_lab.modulate = Color(0.7, 0.76, 0.86)
 		box.add_child(pos_lab)
-	var del := Button.new()
-	del.text = "✕"
-	del.pressed.connect(func() -> void:
-		var vs: PackedVector2Array = WeatherEngine._parse_route_verts(str(a.get("d", "")))["verts"]
-		if vs.size() <= 1:
-			return
-		vs.remove_at(k)
-		var closed := str(a.get("d", "")).strip_edges().to_upper().ends_with("Z")
-		_svg_write_d(a, vs)
-		_refresh_map_layers())
-	box.add_child(del)
+	_geo_row_buttons(box, {"kind": "svg", "obj": a, "route": {}}, k)
 	return box
 
 
@@ -5633,103 +5996,48 @@ func _map_node_writeback(node: String) -> void:
 			return
 		var route: Dictionary = routes[ri]
 		var geo: Dictionary = _route_geo_target(route)
-		var verts: PackedVector2Array = WeatherEngine._parse_route_verts(str(geo.get("d", "")))["verts"]
-		if vi < 0 or vi >= verts.size():
+		var tg: Dictionary = {"kind": "phen", "obj": geo, "route": route}
+		var anch: Array = _parse_anchors(_geo_d(tg))["anchors"]
+		if vi < 0 or vi >= anch.size():
 			return
-		verts[vi] = _map_drag_pt
-		var closed := str(geo.get("d", "")).strip_edges().to_upper().ends_with("Z")
-		geo["d"] = _route_d_from_verts(verts, closed)
-		_route_ann_sync(route)
+		anch[vi]["pos"] = _map_drag_pt  # 锚模型写回：曲线柄随锚平移（批U）
+		_geo_set_d(tg, _d_from_anchors(anch, _geo_closed(tg), _geo_fmt(tg)))
 		_refresh_map_layers()
 		var via := "（经资产 %s）" % str(geo.get("id", "")) if geo != route else ""
-		_set_status(UiText.f("路线 %d 顶点 %d 已移动%s（记得保存）", [ri, vi, via]))
+		_set_status(UiText.f("路线 %d 锚 %d 已移动%s（记得保存）", [ri, vi, via]))
 	elif node.begins_with("snode:"):
 		var vi3 := int(node.substr(6))
 		var a := _map_sel_asset()
 		if a.is_empty():
 			return
-		var vs: PackedVector2Array = WeatherEngine._parse_route_verts(str(a.get("d", "")))["verts"]
-		if vi3 < 0 or vi3 >= vs.size():
+		var tg: Dictionary = {"kind": "svg", "obj": a, "route": {}}
+		var anch: Array = _parse_anchors(_geo_d(tg))["anchors"]
+		if vi3 < 0 or vi3 >= anch.size():
 			return
-		vs[vi3] = _svg_drag_pt
-		_svg_write_d(a, vs)
+		anch[vi3]["pos"] = _svg_drag_pt  # 锚模型写回：曲线柄随锚平移（批U）
+		_geo_set_d(tg, _d_from_anchors(anch, _geo_closed(tg), _geo_fmt(tg)))
 		_refresh_map_layers()
-		_set_status(UiText.f("SVG 资产顶点 %d 已移动（记得保存）", [vi3]))
+		_set_status(UiText.f("SVG 资产锚 %d 已移动（记得保存）", [vi3]))
 	elif node.begins_with("fnode:"):
 		var vi2 := int(node.substr(6))
 		var f := _map_sel_factor()
 		if f.is_empty():
 			return
-		var sh: Dictionary = f.get("shape", {}) if typeof(f.get("shape")) == TYPE_DICTIONARY else {}
-		var verts2: PackedVector2Array = WeatherEngine._parse_route_verts(str(sh.get("path", "")))["verts"]
-		if vi2 < 0 or vi2 >= verts2.size():
+		var tf: Dictionary = {"kind": "fac", "obj": f, "route": {}}
+		var anchf: Array = _parse_anchors(_geo_d(tf))["anchors"]
+		if vi2 < 0 or vi2 >= anchf.size():
 			return
-		verts2[vi2] = _map_drag_pt
-		var closed2 := str(sh.get("path", "")).strip_edges().to_upper().ends_with("Z")
-		if typeof(f.get("shape")) != TYPE_DICTIONARY:
-			f["shape"] = {}
-		f["shape"]["path"] = _route_d_from_verts(verts2, closed2)
+		anchf[vi2]["pos"] = _map_drag_pt
+		_geo_set_d(tf, _d_from_anchors(anchf, _geo_closed(tf), _geo_fmt(tf)))
 		_refresh_map_layers()
-		_set_status(UiText.f("因子几何顶点 %d 已移动（记得保存）", [vi2]))
-
-
-## 追加节点（「点击地图=追加节点」模式）：给选中路线 / 选中因子几何加顶点。
-func _map_append_node(uv: Vector2) -> bool:
-	var cfg := _map_cfg()
-	if _map_layer_phen and _ed_map_phen_ok():
-		var route := _map_sel_route_dict()
-		if route.is_empty():
-			_set_status(UiText.t("先选择要编辑的现象与路线（或点「＋路线」）"))
-			return true
-		var verts: PackedVector2Array = WeatherEngine._parse_route_verts(str(route.get("d", "")))["verts"]
-		var ll := MapProjection.from_uv(uv, cfg)
-		var lat_top := float(cfg.get("lat_top", 90.0))
-		var lat_bot := float(cfg.get("lat_bottom", -90.0))
-		verts.append(Vector2(clampf(uv.x, 0.0, 1.0),
-				clampf((lat_top - ll.x) / maxf(0.0001, lat_top - lat_bot), 0.0, 1.0)))
-		route["d"] = _route_d_from_verts(verts, false)
-		_route_ann_sync(route)
-		_map_mroute = _map_mroute if _map_mroute >= 0 else 0
-		_refresh_map_layers()
-		_set_status(UiText.t("已追加路线节点（记得保存）"))
-		return true
-	if _map_layer_svg and _ed_map_fac_ok():
-		var a := _map_sel_asset()
-		if a.is_empty():
-			_set_status(UiText.t("先选择要编辑的 SVG 资产（或点「＋资产」）"))
-			return true
-		var cfgq := _map_cfg()
-		var anchor := MapProjection.from_uv(uv, cfgq)
-		var sp := _asset_space(a)
-		var vs: PackedVector2Array = WeatherEngine._parse_route_verts(str(a.get("d", "")))["verts"]
-		vs.append(_svg_uv_to_val(uv, sp, MapProjection.from_uv(_px_to_uv(map_view.size * 0.5, _map_rect()), cfgq)))
-		_svg_write_d(a, vs)
-		_refresh_map_layers()
-		_set_status(UiText.t("已追加 SVG 资产节点（记得保存）"))
-		return true
-	if _map_layer_fac and _ed_map_phen_ok():
-		var f := _map_sel_factor()
-		if f.is_empty():
-			_set_status(UiText.t("先选择要编辑的因子"))
-			return true
-		var sh: Dictionary = f.get("shape", {}) if typeof(f.get("shape")) == TYPE_DICTIONARY else {}
-		var verts2: PackedVector2Array = WeatherEngine._parse_route_verts(str(sh.get("path", "")))["verts"]
-		var llf := MapProjection.from_uv(uv, cfg)
-		verts2.append(Vector2(llf.y, llf.x))
-		if typeof(f.get("shape")) != TYPE_DICTIONARY:
-			f["shape"] = {}
-		f["shape"]["path"] = _route_d_from_verts(verts2, false)
-		_refresh_map_layers()
-		_set_status(UiText.t("已追加因子几何节点（记得保存）"))
-		return true
-	return false
+		_set_status(UiText.f("因子几何锚 %d 已移动（记得保存）", [vi2]))
 
 
 func _refresh_map_layers() -> void:
 	var ok := _ed_map_phen_ok()
 	map_phen_layer_check.disabled = not ok
 	map_fac_layer_check.disabled = not ok
-	map_append_check.disabled = not (ok and (_map_layer_phen or _map_layer_fac))
+	map_tool_pick.disabled = not ok
 	map_route_add_btn.disabled = not (ok and _map_layer_phen and _map_phen_entry().is_empty())
 	map_route_del_btn.disabled = not (ok and _map_layer_phen and _map_mroute >= 0)
 	map_save_layer_btn.disabled = not ok
@@ -5769,7 +6077,7 @@ func _refresh_map_layers() -> void:
 				[ri, float(r.get("weight", 1.0)), tot]), 0)
 		map_route_pick.set_item_metadata(ri, ri)
 	if routes.is_empty():
-		map_route_pick.add_item(UiText.t("（无路线——点「＋路线」或开「点击=追加节点」）"), 0)
+		map_route_pick.add_item(UiText.t("（无路线——点「＋路线」后用钢笔画）"), 0)
 		map_route_pick.set_item_disabled(0, true)
 	elif _map_mroute < 0 or _map_mroute >= routes.size():
 		_map_mroute = 0
@@ -5816,6 +6124,12 @@ func _refresh_map_layers() -> void:
 		if _map_msvg < 0 or _map_msvg >= svs.size():
 			_map_msvg = 0
 		map_svg_pick.select(_map_msvg)
+	# 批U：目标/锚数变化后钳掉失效的选中锚
+	if _geo_sel >= 0:
+		var tc := _geo_target()
+		var na: int = (_parse_anchors(_geo_d(tc))["anchors"] as Array).size() if not tc.is_empty() else 0
+		if _geo_sel >= na:
+			_geo_sel = -1
 	_map_syncing = was
 	_rebuild_map_node_rows()
 	_update_map_layer_hint()
@@ -5827,9 +6141,9 @@ func _update_map_layer_hint() -> void:
 		map_layer_hint.text = UiText.t("现象层/因子层编辑的是「现象页」当前世界的数据——请把两页选到同一个世界")
 		return
 	if _map_layer_phen and _map_layer_fac:
-		map_layer_hint.text = UiText.t("现象层：拖路线顶点改路径、「点击=追加节点」加顶点、下方行改时长/偏差；因子层：拖几何顶点改形状")
+		map_layer_hint.text = UiText.t("选择模式：拖锚/柄编辑、双击锚平滑↔转角；钢笔模式：单击/拖动画锚；下方行改时长/偏差")
 	elif _map_layer_phen:
-		map_layer_hint.text = UiText.t("现象层：拖动路线顶点改路径；勾「点击=追加节点」后点地图加顶点；时长/偏差权重在下方行里改")
+		map_layer_hint.text = UiText.t("现象层：选择模式拖锚编辑；切「钢笔」后单击/拖动续画；时长/偏差权重在下方行里改")
 	elif _map_layer_fac:
 		map_layer_hint.text = UiText.t("因子层：拖动几何顶点改形状（闭合=区域，开放=线条）；线条触发=实体路径穿过")
 	else:
@@ -5900,7 +6214,7 @@ func _rebuild_map_node_rows() -> void:
 			idedit.text_changed.connect(func(tx: String) -> void: a["id"] = tx.strip_edges())
 			idrow.add_child(idedit)
 			var spacerow := Label.new()
-			spacerow.text = UiText.t("顶点编辑：拖地图句柄 / 「点击=追加节点」；空间=%s" % _asset_space(a))
+			spacerow.text = UiText.t("锚编辑：选择模式拖锚/柄，或切「钢笔」画锚；空间=%s" % _asset_space(a))
 			map_node_rows.add_child(idrow)
 			map_node_rows.add_child(spacerow)
 			var sverts: PackedVector2Array = WeatherEngine._parse_route_verts(str(a.get("d", "")))["verts"]
@@ -5972,19 +6286,22 @@ func _make_route_vertex_row(route: Dictionary, verts: PackedVector2Array, ann: A
 		if k < ann2.size():
 			ann2[k]["w"] = int(round(v)))
 	box.add_child(wspin)
+	_geo_row_buttons(box, {"kind": "phen", "obj": _route_geo_target(route), "route": route}, k)
+	return box
+
+
+## 锚行通用按钮（批U）：平滑↔转角（D2）+ ✕ 删锚（前后段缝合，曲线柄保留）。
+func _geo_row_buttons(box: HBoxContainer, tg: Dictionary, k: int) -> void:
+	var sm := Button.new()
+	sm.text = UiText.t("平滑")
+	sm.tooltip_text = UiText.t("平滑↔转角：有柄=平滑，无柄=转角；画布双击锚同效")
+	sm.pressed.connect(func() -> void: _geo_toggle_smooth(tg, k))
+	box.add_child(sm)
 	var del := Button.new()
 	del.text = "✕"
-	del.pressed.connect(func() -> void:
-		var vn: PackedVector2Array = WeatherEngine._parse_route_verts(str(route.get("d", "")))["verts"]
-		if vn.size() <= 1:
-			return
-		vn.remove_at(k)
-		var closed := str(route.get("d", "")).strip_edges().to_upper().ends_with("Z")
-		route["d"] = _route_d_from_verts(vn, closed)
-		_route_ann_sync(route)
-		_refresh_map_layers())
+	del.tooltip_text = UiText.t("删除锚（前后段自动缝合）")
+	del.pressed.connect(func() -> void: _geo_delete_anchor(tg, k))
 	box.add_child(del)
-	return box
 
 
 func _make_fac_vertex_row(f: Dictionary, k: int) -> HBoxContainer:
@@ -6015,35 +6332,19 @@ func _make_fac_vertex_row(f: Dictionary, k: int) -> HBoxContainer:
 	lons.step = 0.01
 	lons.custom_minimum_size = Vector2(86, 0)
 	lons.value = float(verts[k].x)
+	var tf: Dictionary = {"kind": "fac", "obj": f, "route": {}}
 	var write := func(_v: float) -> void:
-		var sh2: Dictionary = f.get("shape", {}) if typeof(f.get("shape")) == TYPE_DICTIONARY else {}
-		var vs: PackedVector2Array = WeatherEngine._parse_route_verts(str(sh2.get("path", "")))["verts"]
-		if k >= vs.size():
+		var anch: Array = _parse_anchors(_geo_d(tf))["anchors"]
+		if k >= anch.size():
 			return
-		vs[k] = Vector2(lons.value, lats.value)
-		var closed := str(sh2.get("path", "")).strip_edges().to_upper().ends_with("Z")
-		if typeof(f.get("shape")) != TYPE_DICTIONARY:
-			f["shape"] = {}
-		f["shape"]["path"] = _route_d_from_verts(vs, closed)
+		anch[k]["pos"] = Vector2(lons.value, lats.value)
+		_geo_set_d(tf, _d_from_anchors(anch, _geo_closed(tf), _geo_fmt(tf)))
 		map_view.queue_redraw()
 	lats.value_changed.connect(write)
 	lons.value_changed.connect(write)
 	box.add_child(lats)
 	box.add_child(lons)
-	var del := Button.new()
-	del.text = "✕"
-	del.pressed.connect(func() -> void:
-		var sh2: Dictionary = f.get("shape", {}) if typeof(f.get("shape")) == TYPE_DICTIONARY else {}
-		var vs: PackedVector2Array = WeatherEngine._parse_route_verts(str(sh2.get("path", "")))["verts"]
-		if vs.size() <= 1:
-			return
-		vs.remove_at(k)
-		var closed := str(sh2.get("path", "")).strip_edges().to_upper().ends_with("Z")
-		if typeof(f.get("shape")) != TYPE_DICTIONARY:
-			f["shape"] = {}
-		f["shape"]["path"] = _route_d_from_verts(vs, closed)
-		_refresh_map_layers())
-	box.add_child(del)
+	_geo_row_buttons(box, {"kind": "fac", "obj": f, "route": {}}, k)
 	return box
 
 
@@ -6107,7 +6408,7 @@ func _on_map_route_add() -> void:
 			"ann": [{"dur": 24, "w": 0}]})
 	_map_mroute = (e["routes"] as Array).size() - 1
 	_refresh_map_layers()
-	_set_status(UiText.t("已添加路线：勾选「点击=追加节点」后在地图上点出顶点"))
+	_set_status(UiText.t("已添加路线：切「钢笔」工具后在地图上单击/拖动画出锚"))
 
 
 func _on_map_route_del() -> void:
@@ -6141,6 +6442,11 @@ func _on_map_save_layers() -> void:
 
 
 func _map_hit(pos: Vector2, rect: Rect2) -> String:
+	if _map_tool == "pen":
+		return ""  # 钢笔模式：画布点击全归钢笔（标定点选在 press 更早处，不受影响）
+	var gh := _map_hit_geo_handle(pos, rect)
+	if gh != "":
+		return gh  # 选中锚的控制柄优先于其它锚
 	var view := Rect2(Vector2.ZERO, map_view.size)
 	var period := _map_period()
 	if _map_layer_phen and _ed_map_phen_ok():

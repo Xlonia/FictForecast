@@ -1638,9 +1638,9 @@ text = "现象层（路线网）"
 layout_mode = 2
 text = "因子层"
 
-[node name="MapAppendCheck" type="CheckBox" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+[node name="MapToolPick" type="OptionButton" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
 layout_mode = 2
-text = "点击地图=追加节点"
+custom_minimum_size = Vector2(170, 0)
 
 [node name="MapPhenPick" type="OptionButton" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
 layout_mode = 2

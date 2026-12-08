@@ -502,6 +502,7 @@ func _init() -> void:
 	_run_phen_m1_section()
 	_run_phen_m2_section()
 	_run_phen_m3_section()
+	_run_pen_u_section()
 	_finish()
 
 
@@ -942,6 +943,34 @@ func _check(cond: bool, msg: String) -> void:
 	if not cond:
 		_fails += 1
 		printerr("[FAIL] " + msg)
+
+
+## 批U：锚模型（贝塞尔控制柄）——d↔锚往返、发射确定性、引擎采样兼容、行进弧长插值。
+func _run_pen_u_section() -> void:
+	var a1: Dictionary = WeatherEngine._parse_anchors("M 0.5,0.5 L 0.6,0.4 L 0.7,0.6")
+	_check((a1["anchors"] as Array).size() == 3 and not bool(a1["closed"]), "折线读入 3 角点")
+	var d1: String = WeatherEngine._d_from_anchors(a1["anchors"], false, "%.4f")
+	_check(d1 == "M 0.5000,0.5000 L 0.6000,0.4000 L 0.7000,0.6000", "角点发射原样（%s）" % d1)
+	var a2: Dictionary = WeatherEngine._parse_anchors(
+			"M 0.1,0.1 C 0.2,0.1 0.3,0.2 0.4,0.2 L 0.5,0.5 Z")
+	var anch2: Array = a2["anchors"]
+	_check(anch2.size() == 3 and bool(a2["closed"]), "C 段读入 3 锚+闭合")
+	_check((anch2[0]["h_out"] as Vector2).is_equal_approx(Vector2(0.1, 0.0)), "c1 → 首锚 h_out")
+	_check((anch2[1]["h_in"] as Vector2).is_equal_approx(Vector2(-0.1, 0.0)), "c2 → 次锚 h_in")
+	var d2a: String = WeatherEngine._d_from_anchors(anch2, true, "%.4f")
+	_check(d2a == WeatherEngine._d_from_anchors(anch2, true, "%.4f"), "发射确定性（两次逐字节一致）")
+	var back: Dictionary = WeatherEngine._parse_anchors(d2a)
+	var back_a: Array = back["anchors"]
+	_check(back_a.size() == 3 and bool(back["closed"]), "发射→读回往返")
+	_check((back_a[1]["pos"] as Vector2).is_equal_approx(anch2[1]["pos"] as Vector2)
+			and (back_a[1]["h_in"] as Vector2).is_equal_approx(anch2[1]["h_in"] as Vector2),
+			"往返保柄（位置与 h_in 不漂移）")
+	var rv: Dictionary = WeatherEngine._parse_route_verts("M 0.1,0.1 C 0.2,0.1 0.3,0.2 0.4,0.2")
+	var verts: PackedVector2Array = rv["verts"]
+	_check(verts.size() == 2 and (verts[1] as Vector2).is_equal_approx(Vector2(0.4, 0.2)),
+			"引擎 C 路线 verts=锚位（控制点不入顶点）")
+	var segs: Array = rv["segs"]
+	_check(segs.size() == 1 and (segs[0] as PackedVector2Array).size() == 9, "引擎 C 段 8 采样（9 点）")
 
 
 func _finish() -> void:

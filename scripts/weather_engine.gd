@@ -438,12 +438,12 @@ static func _parse_path_pts(d: String) -> Dictionary:
 	return {"pts": pts, "closed": closed}
 
 
-## 路线顶点解析（批M 折中关键帧）：M/L/C 的端点 = 顶点（C 控制点不入顶点列但保形采样）。
-## 返回 {verts: PackedVector2Array, segs: Array[PackedVector2Array]}——每段含两端点的采样折线。
-static func _parse_route_verts(d: String) -> Dictionary:
-	var verts := PackedVector2Array()
-	var segs: Array = []  # 每个顶点过渡一段（首点不入段）——segs.size() = verts.size() − 1
-	var cur := Vector2.ZERO
+## d → 锚模型。anchors[i] = {pos: Vector2, h_out: Vector2, h_in: Vector2}（柄=相对锚点的
+## 向量；零向量=角点）。M/L=角点；C 的 c1 归前锚 h_out、c2 归新锚 h_in（SVG 语义）。
+## 旧折线数据无损读入（全角点）。
+static func _parse_anchors(d: String) -> Dictionary:
+	var anchors: Array = []
+	var closed := false
 	var started := false
 	var tokens := d.replace(",", " ").split(" ", false)
 	var i := 0
@@ -451,6 +451,86 @@ static func _parse_route_verts(d: String) -> Dictionary:
 	while i < tokens.size():
 		var tk := tokens[i]
 		if tk == "M" or tk == "L" or tk == "C" or tk == "Z":
+			cmd = tk
+			i += 1
+			if cmd == "Z":
+				closed = true
+			continue
+		if (cmd == "M" or cmd == "L") and i + 1 < tokens.size():
+			var p := Vector2(tokens[i].to_float(), tokens[i + 1].to_float())
+			anchors.append({"pos": p, "h_out": Vector2.ZERO, "h_in": Vector2.ZERO})
+			started = true
+			i += 2
+		elif cmd == "C" and i + 5 < tokens.size():
+			var c1 := Vector2(tokens[i].to_float(), tokens[i + 1].to_float())
+			var c2 := Vector2(tokens[i + 2].to_float(), tokens[i + 3].to_float())
+			var p3 := Vector2(tokens[i + 4].to_float(), tokens[i + 5].to_float())
+			if started and not anchors.is_empty():
+				var prev: Dictionary = anchors[anchors.size() - 1]
+				prev["h_out"] = c1 - (prev["pos"] as Vector2)
+			anchors.append({"pos": p3, "h_out": Vector2.ZERO, "h_in": c2 - p3})
+			started = true
+			i += 6
+		else:
+			i += 1
+	# 闭合回环去重（批U 勘误）：Z 前端点与首锚重合 → 回环段的 c2 是首锚的入柄，弃重复锚
+	if closed and anchors.size() > 1:
+		var lasta: Dictionary = anchors[anchors.size() - 1]
+		var firsta: Dictionary = anchors[0]
+		if (lasta["pos"] as Vector2).is_equal_approx(firsta["pos"] as Vector2):
+			firsta["h_in"] = lasta["h_in"]
+			anchors.remove_at(anchors.size() - 1)
+	return {"anchors": anchors, "closed": closed}
+
+
+## 锚模型 → d（确定性：同锚两次生成逐字节一致）。任一侧柄非零 → C 段；全零 → L 段。
+static func _d_from_anchors(anchors: Array, closed: bool, fmt: String) -> String:
+	if anchors.is_empty():
+		return ""
+	var a0: Dictionary = anchors[0]
+	var parts := PackedStringArray()
+	parts.append("M %s,%s" % [fmt % (a0["pos"] as Vector2).x, fmt % (a0["pos"] as Vector2).y])
+	var n := anchors.size()
+	var segs := n - 1  # 相邻锚段（0→1…n-2→n-1）；闭合回环由下方专门块负责，避免双发
+	for k in range(1, segs + 1):
+		var a: Dictionary = anchors[k]
+		var ap: Dictionary = anchors[k - 1]
+		var c1: Vector2 = (ap["pos"] as Vector2) + (ap["h_out"] as Vector2)
+		var c2: Vector2 = (a["pos"] as Vector2) + (a["h_in"] as Vector2)
+		if (ap["h_out"] as Vector2) == Vector2.ZERO and (a["h_in"] as Vector2) == Vector2.ZERO:
+			parts.append("L %s,%s" % [fmt % (a["pos"] as Vector2).x, fmt % (a["pos"] as Vector2).y])
+		else:
+			parts.append("C %s,%s %s,%s %s,%s" % [fmt % c1.x, fmt % c1.y,
+					fmt % c2.x, fmt % c2.y, fmt % (a["pos"] as Vector2).x, fmt % (a["pos"] as Vector2).y])
+	# 闭合回环（批U 勘误）：直边闭合只写 Z（不写回到原点的重复端点——再解析会多出重复锚）；
+	# 曲线闭合写 C 到起点坐标 + Z（行业惯例，如 Illustrator）。Z 前的端点=首锚位置。
+	if closed:
+		var al: Dictionary = anchors[n - 1]
+		var a00: Dictionary = anchors[0]
+		var c1w: Vector2 = (al["pos"] as Vector2) + (al["h_out"] as Vector2)
+		var c2w: Vector2 = (a00["pos"] as Vector2) + (a00["h_in"] as Vector2)
+		if (al["h_out"] as Vector2) != Vector2.ZERO or (a00["h_in"] as Vector2) != Vector2.ZERO:
+			parts.append("C %s,%s %s,%s %s,%s" % [fmt % c1w.x, fmt % c1w.y,
+					fmt % c2w.x, fmt % c2w.y, fmt % (a00["pos"] as Vector2).x, fmt % (a00["pos"] as Vector2).y])
+	return " ".join(parts) + (" Z" if closed else "")
+
+
+## 路线顶点解析（批M 折中关键帧）：M/L/C 的端点 = 顶点（C 控制点不入顶点列但保形采样）。
+## 返回 {verts: PackedVector2Array, segs: Array[PackedVector2Array]}——每段含两端点的采样折线。
+static func _parse_route_verts(d: String) -> Dictionary:
+	var verts := PackedVector2Array()
+	var segs: Array = []  # 每个顶点过渡一段（首点不入段）——segs.size() = verts.size() − 1
+	var cur := Vector2.ZERO
+	var started := false
+	var closed := false  # 批U：闭合回环去重需要知道 Z
+	var tokens := d.replace(",", " ").split(" ", false)
+	var i := 0
+	var cmd := ""
+	while i < tokens.size():
+		var tk := tokens[i]
+		if tk == "M" or tk == "L" or tk == "C" or tk == "Z":
+			if tk == "Z":
+				closed = true
 			cmd = tk
 			i += 1
 			continue
@@ -481,6 +561,11 @@ static func _parse_route_verts(d: String) -> Dictionary:
 			i += 6
 		else:
 			i += 1
+	# 闭合回环去重（批U 勘误）：Z 前端点与首顶点重合 → 弃重复顶点与其段
+	if closed and verts.size() > 1 and (verts[verts.size() - 1] as Vector2).is_equal_approx(verts[0] as Vector2):
+		verts.remove_at(verts.size() - 1)
+		if segs.size() >= verts.size() + 1:
+			segs.remove_at(segs.size() - 1)
 	return {"verts": verts, "segs": segs}
 
 
