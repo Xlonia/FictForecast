@@ -310,8 +310,6 @@ var _ffw_import_dialog: FileDialog   # 导入 .ffw 内容包（拷进 data/ffmod
 @onready var map_svg_layer_check: CheckBox = $Root/Column/Tabs/MapTab/MapLayerRow/MapSvgLayerCheck
 @onready var map_svg_space_pick: OptionButton = $Root/Column/Tabs/MapTab/MapLayerRow/MapSvgSpacePick
 @onready var map_svg_pick: OptionButton = $Root/Column/Tabs/MapTab/MapLayerRow/MapSvgPick
-@onready var map_svg_add_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapSvgAddBtn
-@onready var map_svg_del_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapSvgDelBtn
 @onready var map_edit_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapEditBtn
 @onready var map_cal_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapCalBtn
 @onready var map_svg_mgr_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapSvgMgrBtn
@@ -324,10 +322,11 @@ var _ffw_import_dialog: FileDialog   # 导入 .ffw 内容包（拷进 data/ffmod
 @onready var map_phen_layer_check: CheckBox = $Root/Column/Tabs/MapTab/MapLayerRow/MapPhenLayerCheck
 @onready var map_fac_layer_check: CheckBox = $Root/Column/Tabs/MapTab/MapLayerRow/MapFacLayerCheck
 @onready var map_tool_pick: OptionButton = $Root/Column/Tabs/MapTab/MapLayerRow/MapToolPick
+@onready var map_obj_add_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapObjAddBtn
+@onready var map_obj_mod_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapObjModBtn
+@onready var map_obj_del_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapObjDelBtn
 @onready var map_phen_pick: OptionButton = $Root/Column/Tabs/MapTab/MapLayerRow/MapPhenPick
 @onready var map_route_pick: OptionButton = $Root/Column/Tabs/MapTab/MapLayerRow/MapRoutePick
-@onready var map_route_add_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapRouteAddBtn
-@onready var map_route_del_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapRouteDelBtn
 @onready var map_fac_pick: OptionButton = $Root/Column/Tabs/MapTab/MapLayerRow/MapFacPick
 @onready var map_save_layer_btn: Button = $Root/Column/Tabs/MapTab/MapLayerRow/MapSaveLayerBtn
 @onready var map_node_rows: VBoxContainer = $Root/Column/Tabs/MapTab/MapNodeRows
@@ -574,16 +573,15 @@ func _connect_signals() -> void:
 	map_phen_pick.item_selected.connect(_on_map_mphen_picked)
 	map_route_pick.item_selected.connect(_on_map_mroute_picked)
 	map_fac_pick.item_selected.connect(_on_map_mfac_picked)
-	map_route_add_btn.pressed.connect(_on_map_route_add)
-	map_route_del_btn.pressed.connect(_on_map_route_del)
 	map_save_layer_btn.pressed.connect(_on_map_save_layers)
 	map_svg_layer_check.toggled.connect(_on_map_svg_layer_toggled)
 	map_svg_pick.item_selected.connect(_on_map_svg_picked)
-	map_svg_add_btn.pressed.connect(_on_map_svg_add)
-	map_svg_del_btn.pressed.connect(_on_map_svg_del)
 	map_edit_btn.pressed.connect(_on_map_edit_win)
 	map_cal_btn.pressed.connect(_on_map_cal_win)
 	map_svg_mgr_btn.pressed.connect(_on_svg_mgr_open)
+	map_obj_add_btn.pressed.connect(_on_map_obj_add)
+	map_obj_mod_btn.pressed.connect(_on_map_obj_mod)
+	map_obj_del_btn.pressed.connect(_on_map_obj_del)
 	map_tool_pick.clear()
 	map_tool_pick.add_item(UiText.t("工具：选择（拖动编辑）"), 0)
 	map_tool_pick.add_item(UiText.t("钢笔（单击角点 · 拖动=平滑锚）"), 0)
@@ -5199,8 +5197,8 @@ func _build_map_subwindows() -> void:
 	var e := _map_win("节点 / 路径编辑", Vector2i(920, 620))
 	map_edit_win = e["win"]
 	map_edit_rows = e["box"]
-	for n: Control in [map_phen_pick, map_route_pick, map_route_add_btn, map_route_del_btn,
-			map_fac_pick, map_svg_space_pick, map_svg_pick, map_svg_add_btn, map_svg_del_btn,
+	for n: Control in [map_phen_pick, map_route_pick,
+			map_fac_pick, map_svg_space_pick, map_svg_pick,
 			map_node_rows]:
 		var src := n.get_parent() as Container
 		if src != null:
@@ -5588,45 +5586,14 @@ func _on_map_svg_picked(idx: int) -> void:
 	_refresh_map_layers()
 
 
-func _on_map_svg_add() -> void:
-	if current_world_id.is_empty():
-		_set_status(UiText.t("先在「世界」页选择世界，才能新建 SVG 资产"))
-		return
-	if not _map_layer_svg:
-		map_svg_layer_check.set_pressed(true)  # 自动开层（原静默返回 = 新建第一步的坑，批T）
-	var space := "route"
-	if map_svg_space_pick.item_count > 0 and map_svg_space_pick.selected >= 0:
-		space = str(map_svg_space_pick.get_item_metadata(map_svg_space_pick.selected))
-	var arr := _svg_list()
-	if typeof(svg_doc.get("assets")) != TYPE_ARRAY:
-		svg_doc["assets"] = arr
-	var nid := _svg_next_id(arr)
-	arr.append({"id": nid, "space": space, "d": "M %s" % _svg_seed_pt(space)})
-	_map_msvg = arr.size() - 1
-	_refresh_map_layers()
-	_set_status(UiText.f("已建 SVG 资产 %s（空间 %s）：选「钢笔」工具后单击/拖动画锚；在因子/运动/形状配置里按 id 分配；使用者/删除集中管理见「SVG 资源管理…」",
-			[nid, space]))
-
-
-func _on_map_svg_del() -> void:
-	if not _ed_map_fac_ok() or not _map_layer_svg:
-		_set_status(UiText.t("勾选「SVG 资产层」并选择资产后再删除"))
-		return
-	var arr := _svg_list()
-	if _map_msvg < 0 or _map_msvg >= arr.size():
-		_set_status(UiText.t("先在下拉框选择要删除的 SVG 资产"))
-		return
-	arr.remove_at(_map_msvg)
-	_map_msvg = -1
-	_refresh_map_layers()
-	_set_status(UiText.t("已删除 SVG 资产（「保存层编辑」落盘；使用者查询请开「SVG 资源管理…」）"))
-
-
 # —— SVG 资源管理器（批T 批复：SVG 是独立资源——新建/打开编辑/查使用者/删除集中一窗）——
 
 var svg_mgr_win: Window = null
 var svg_mgr_rows: VBoxContainer = null
 var svg_mgr_space_pick: OptionButton = null
+var _lib_sel := -1                 # 素材库选中行（绑定操作的目标）
+var _lib_ffv_idx := -1             # 待导出 FFV 的素材下标
+var _lib_ffv_dialog: FileDialog = null
 
 
 func _on_svg_mgr_open() -> void:
@@ -5638,8 +5605,8 @@ func _on_svg_mgr_open() -> void:
 
 func _build_svg_mgr_window() -> void:
 	svg_mgr_win = Window.new()
-	svg_mgr_win.title = UiText.t("SVG 资源管理器")
-	svg_mgr_win.size = Vector2i(780, 520)
+	svg_mgr_win.title = UiText.t("素材库（SVG 资产）")
+	svg_mgr_win.size = Vector2i(880, 560)
 	svg_mgr_win.visible = false  # 仅按钮呼出（批T）
 	svg_mgr_win.close_requested.connect(func() -> void: svg_mgr_win.hide())
 	add_child(svg_mgr_win)
@@ -5659,13 +5626,30 @@ func _build_svg_mgr_window() -> void:
 	add_btn.text = UiText.t("＋新建")
 	add_btn.pressed.connect(_svg_mgr_create)
 	top.add_child(add_btn)
+	var binds := HBoxContainer.new()
+	binds.add_theme_constant_override("separation", 4)
+	for pair in [["route", "绑定到当前路线"], ["factor", "绑定到当前因子"], ["shape", "绑定到当前形状"]]:
+		var bb := Button.new()
+		bb.text = UiText.t(str(pair[1]))
+		bb.tooltip_text = UiText.t("绑定选中素材；空间不符会被拒绝（路线=归一化，因子=世界度，形状=本地km）")
+		bb.pressed.connect(_svg_lib_bind.bind(str(pair[0])))
+		binds.add_child(bb)
+	top.add_child(binds)
 	var hint := Label.new()
-	hint.text = UiText.t("SVG 是独立资源：点「编辑」到地图直接绘制，使用者只读查询")
+	hint.text = UiText.t("素材库只浏览与选择；编辑在地图工具（双击素材行直达）")
 	hint.modulate = Color(0.72, 0.78, 0.88)
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	top.add_child(hint)
 	box.add_child(top)
+	var ffv_dlg := FileDialog.new()
+	ffv_dlg.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+	ffv_dlg.access = FileDialog.ACCESS_FILESYSTEM
+	ffv_dlg.title = UiText.t("导出素材 SVG（FFV）")
+	ffv_dlg.filters = PackedStringArray([UiText.t("*.svg ; SVG（FFV）")])
+	ffv_dlg.file_selected.connect(_svg_lib_ffv_export)
+	add_child(ffv_dlg)
+	_lib_ffv_dialog = ffv_dlg
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -5731,7 +5715,7 @@ func _rebuild_svg_mgr_rows() -> void:
 		return
 	_clear_children(svg_mgr_rows)
 	var head := Label.new()
-	head.text = UiText.f("%s.svgassets.json（共 %d 项；管理器的新建/删除立即写盘；地图层顶点改动仍用「保存层编辑」）",
+	head.text = UiText.f("%s.svgassets.json（共 %d 项；新建/复制/删除立即写盘；地图上的锚编辑仍用「保存层编辑」）",
 			[current_world_id if not current_world_id.is_empty() else UiText.t("（未选世界）"),
 			_svg_list().size()])
 	head.modulate = Color(0.75, 0.8, 0.88)
@@ -5753,7 +5737,13 @@ func _rebuild_svg_mgr_rows() -> void:
 func _make_svg_mgr_row(idx: int, a: Dictionary) -> HBoxContainer:
 	var box := HBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
+	box.mouse_filter = Control.MOUSE_FILTER_STOP  # 行接收单击（选中）/双击（直达编辑）
 	var aid := str(a.get("id", ""))
+	# 缩略图（D6：行内自绘小预览）
+	var thumb := Control.new()
+	thumb.custom_minimum_size = Vector2(64, 40)
+	thumb.draw.connect(func() -> void: _svg_lib_draw_thumb(thumb, a))
+	box.add_child(thumb)
 	var id_lab := Label.new()
 	id_lab.text = aid
 	id_lab.tooltip_text = aid
@@ -5761,21 +5751,44 @@ func _make_svg_mgr_row(idx: int, a: Dictionary) -> HBoxContainer:
 	box.add_child(id_lab)
 	var sp_lab := Label.new()
 	sp_lab.text = _svg_space_label(_asset_space(a))
-	sp_lab.custom_minimum_size = Vector2(170, 0)
+	sp_lab.custom_minimum_size = Vector2(150, 0)
 	box.add_child(sp_lab)
-	var n_pts: int = WeatherEngine._parse_route_verts(str(a.get("d", "")))["verts"].size()
+	var n_pts: int = WeatherEngine._parse_anchors(str(a.get("d", "")))["anchors"].size()
 	var info := Label.new()
 	var users := _svg_usage(aid)
-	info.text = UiText.f("%d 点 · %d 处使用", [n_pts, users.size()])
+	info.text = UiText.f("%d 锚 · %d 处使用", [n_pts, users.size()])
 	info.tooltip_text = "、".join(PackedStringArray(users)) if not users.is_empty() \
 			else UiText.t("（无使用者）")
 	info.modulate = Color(0.72, 0.78, 0.88) if users.is_empty() else Color(0.9, 0.85, 0.6)
 	info.custom_minimum_size = Vector2(120, 0)
 	box.add_child(info)
+	if idx == _lib_sel:
+		box.modulate = Color(1.15, 1.1, 0.9)
+	box.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed \
+				and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			if (ev as InputEventMouseButton).double_click:
+				_svg_mgr_edit(idx)
+			else:
+				_lib_sel = idx
+				_rebuild_svg_mgr_rows())
 	var edit_btn := Button.new()
 	edit_btn.text = UiText.t("编辑")
 	edit_btn.pressed.connect(func() -> void: _svg_mgr_edit(idx))
 	box.add_child(edit_btn)
+	var copy_btn := Button.new()
+	copy_btn.text = UiText.t("复制")
+	copy_btn.tooltip_text = UiText.t("复制几何与空间为新素材（id 防重号；绑定关系不跟随）")
+	copy_btn.pressed.connect(func() -> void: _svg_mgr_duplicate(idx))
+	box.add_child(copy_btn)
+	var ffv_btn := Button.new()
+	ffv_btn.text = UiText.t("导出 FFV")
+	ffv_btn.tooltip_text = UiText.t("导出为 SVG（ffv 命名空间；素材无标注，durs/devs 留空）")
+	ffv_btn.pressed.connect(func() -> void:
+		_lib_ffv_idx = idx
+		_lib_ffv_dialog.current_file = aid + ".svg"
+		_lib_ffv_dialog.popup_centered(Vector2i(820, 560)))
+	box.add_child(ffv_btn)
 	var del_btn := Button.new()
 	del_btn.text = UiText.t("删除")
 	del_btn.pressed.connect(func() -> void: _svg_mgr_delete(idx))
@@ -5783,23 +5796,138 @@ func _make_svg_mgr_row(idx: int, a: Dictionary) -> HBoxContainer:
 	return box
 
 
-## 新建（管理器内即建即写盘——SVG 是独立文件级资源）。
-func _svg_mgr_create() -> void:
+## 缩略图：8 采样画形（与引擎同口径），等比缩放进预览框。
+func _svg_lib_draw_thumb(cv: Control, a: Dictionary) -> void:
+	var sz := cv.size
+	if sz.x < 8.0 or sz.y < 8.0:
+		return
+	var parsed: Dictionary = WeatherEngine._parse_path_pts(str(a.get("d", "")))
+	var pts: PackedVector2Array = parsed["pts"]
+	if pts.size() < 2:
+		cv.draw_rect(Rect2(Vector2.ZERO, sz), Color(1, 1, 1, 0.06))
+		return
+	var lo := pts[0]
+	var hi := pts[0]
+	for q in pts:
+		lo = lo.min(q)
+		hi = hi.max(q)
+	var ext := (hi - lo).max(Vector2(1e-6, 1e-6))
+	var pad := 4.0
+	var sc: float = minf((sz.x - pad * 2.0) / ext.x, (sz.y - pad * 2.0) / ext.y)
+	var off := (sz - ext * sc) * 0.5 - lo * sc
+	var poly := PackedVector2Array()
+	for q in pts:
+		poly.append(q * sc + off)
+	if bool(parsed["closed"]) and poly.size() >= 3:
+		var ring := PackedVector2Array(poly)
+		ring.append(poly[0])
+		cv.draw_polyline(ring, Color(0.55, 0.9, 0.75), 1.4)
+	else:
+		cv.draw_polyline(poly, Color(0.55, 0.9, 0.75), 1.4)
+
+
+## 绑定选中素材（批复「选择相应素材做相关操作」）；空间不符拒绝（防静默误用）。
+func _svg_lib_bind(target: String) -> void:
+	var arr := _svg_list()
+	if _lib_sel < 0 or _lib_sel >= arr.size():
+		_set_status(UiText.t("先单击选中一个素材，再点绑定"))
+		return
+	var a: Dictionary = arr[_lib_sel]
+	var aid := str(a.get("id", ""))
+	var sp := _asset_space(a)
+	var want := "route" if target == "route" else ("deg" if target == "factor" else "km")
+	if sp != want:
+		_set_status(UiText.f("「%s」是 %s 空间素材，不能绑定到该目标（需要 %s）",
+				[aid, sp, want]))
+		return
+	if target == "route":
+		var route := _map_sel_route_dict()
+		if route.is_empty():
+			_set_status(UiText.t("先在地图页·现象层选中一条路线（路线几何下拉）"))
+			return
+		route["asset"] = aid
+		_refresh_map_layers()
+		_set_status(UiText.f("已把 %s 绑定为当前路线的几何（「保存层编辑」落盘）", [aid]))
+	elif target == "factor":
+		var f := _map_sel_factor()
+		if f.is_empty():
+			_set_status(UiText.t("先在地图页·因子层选中一个因子"))
+			return
+		if typeof(f.get("shape")) != TYPE_DICTIONARY:
+			f["shape"] = {}
+		f["shape"]["asset"] = aid
+		_refresh_map_layers()
+		_set_status(UiText.f("已把 %s 绑定为当前因子的几何（「保存层编辑」落盘）", [aid]))
+	else:
+		var e := _current_phen()
+		if e.is_empty():
+			_set_status(UiText.t("先在「现象」页选中现象"))
+			return
+		if typeof(e.get("shape")) != TYPE_DICTIONARY:
+			e["shape"] = {}
+		e["shape"]["type"] = "svg"
+		e["shape"]["asset"] = aid
+		_set_status(UiText.f("已把 %s 绑定为现象「%s」的覆盖形状（km 空间，记得保存现象）", [aid, str(e.get("id", ""))]))
+
+
+## 复制（D3 批复）：几何与空间一致、id 防重号；绑定关系不跟随。
+func _svg_mgr_duplicate(idx: int) -> void:
+	var arr := _svg_list()
+	if idx < 0 or idx >= arr.size():
+		return
+	var src: Dictionary = arr[idx]
+	var nid := _svg_next_id(arr)
+	arr.append({"id": nid, "space": _asset_space(src), "d": str(src.get("d", ""))})
+	SettingsStore.save_svg_assets(current_world_id, svg_doc)
+	_lib_sel = arr.size() - 1
+	_refresh_map_layers()
+	_rebuild_svg_mgr_rows()
+	_set_status(UiText.f("已复制 %s → %s（几何与空间相同；绑定关系不跟随）",
+			[str(src.get("id", "")), nid]))
+
+
+## 素材导出 FFV（D3 批复）：单素材单 path；素材不带标注 → durs/devs 留空。
+func _svg_lib_ffv_export(path: String) -> void:
+	var arr := _svg_list()
+	if _lib_ffv_idx < 0 or _lib_ffv_idx >= arr.size():
+		return
+	var a: Dictionary = arr[_lib_ffv_idx]
+	var svg: String = FfvRoutes.export_svg([{"d": str(a.get("d", "")), "weight": 1.0}])
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		_set_status(UiText.f("写入失败：%s", [path]))
+		return
+	f.store_string(svg)
+	f.close()
+	_set_status(UiText.f("已导出素材 %s → %s", [str(a.get("id", "")), path]))
+
+
+## 新建 SVG 资产核心（即建即写盘——SVG 是独立文件级资源）；地图层与素材库共用。
+func _svg_create_with(space: String) -> String:
 	if current_world_id.is_empty():
 		_set_status(UiText.t("先在「世界」页选择世界，才能新建 SVG 资产"))
-		return
-	var space := "route"
-	if svg_mgr_space_pick.item_count > 0 and svg_mgr_space_pick.selected >= 0:
-		space = str(svg_mgr_space_pick.get_item_metadata(svg_mgr_space_pick.selected))
+		return ""
 	var arr := _svg_list()
 	if typeof(svg_doc.get("assets")) != TYPE_ARRAY:
 		svg_doc["assets"] = arr
 	var nid := _svg_next_id(arr)
 	arr.append({"id": nid, "space": space, "d": "M %s" % _svg_seed_pt(space)})
 	SettingsStore.save_svg_assets(current_world_id, svg_doc)
+	_map_msvg = arr.size() - 1
 	_refresh_map_layers()
 	_rebuild_svg_mgr_rows()
-	_set_status(UiText.f("已新建并写盘 %s（空间 %s）——点「编辑」到地图绘制顶点", [nid, space]))
+	return nid
+
+
+## 素材库「＋新建」：用素材库的空间下拉。
+func _svg_mgr_create() -> void:
+	var space := "route"
+	if svg_mgr_space_pick.item_count > 0 and svg_mgr_space_pick.selected >= 0:
+		space = str(svg_mgr_space_pick.get_item_metadata(svg_mgr_space_pick.selected))
+	var nid := _svg_create_with(space)
+	if nid.is_empty():
+		return
+	_set_status(UiText.f("已新建并写盘 %s（空间 %s）——双击素材或点「编辑」到地图绘制", [nid, space]))
 
 
 ## 打开编辑 = 选中到地图（SVG 直接在地图中编辑，批复口径）。
@@ -6038,8 +6166,10 @@ func _refresh_map_layers() -> void:
 	map_phen_layer_check.disabled = not ok
 	map_fac_layer_check.disabled = not ok
 	map_tool_pick.disabled = not ok
-	map_route_add_btn.disabled = not (ok and _map_layer_phen and _map_phen_entry().is_empty())
-	map_route_del_btn.disabled = not (ok and _map_layer_phen and _map_mroute >= 0)
+	var have_world := not current_world_id.is_empty()
+	map_obj_add_btn.disabled = not have_world
+	map_obj_mod_btn.disabled = not have_world
+	map_obj_del_btn.disabled = not have_world
 	map_save_layer_btn.disabled = not ok
 	var was := _map_syncing
 	_map_syncing = true
@@ -6420,6 +6550,129 @@ func _on_map_route_del() -> void:
 	routes.remove_at(_map_mroute)
 	_map_mroute = -1
 	_refresh_map_layers()
+
+
+## 统一对象操作（批U-2 批复：确定层之后直接新建/修改/删除，不再有层专属按钮）。
+## 层决定对象：现象层=路线；因子层=因子（世界所属数据，地图只发起）；SVG 层=资产。
+
+func _map_active_layer() -> String:
+	if _map_layer_phen and _ed_map_phen_ok():
+		return "phen"
+	if _map_layer_fac and _ed_map_fac_ok():
+		return "fac"
+	if _map_layer_svg and _ed_map_fac_ok():
+		return "svg"
+	return ""
+
+
+func _switch_tool_pen() -> void:
+	map_tool_pick.select(1)
+	_map_tool = "pen"
+	map_view.queue_redraw()
+
+
+func _on_map_obj_add() -> void:
+	var layer := _map_active_layer()
+	match layer:
+		"phen":
+			_on_map_route_add()
+			if _map_mroute >= 0:
+				_switch_tool_pen()
+		"fac":
+			var arr: Array = gfac_data.get("factors", [])
+			var fac_n := arr.size() + 1
+			var fac_ids := {}
+			for f in arr:
+				if typeof(f) == TYPE_DICTIONARY:
+					fac_ids[str(f.get("id", ""))] = true
+			while fac_ids.has("fac%d" % fac_n):
+				fac_n += 1
+			arr.append({"id": "fac%d" % fac_n, "kind": "buffer",
+					"targets": {"ids": [], "groups": []}, "power": {"speed_mul": 0.5},
+					"rand": {"mode": "normal", "strength": 0.3},
+					"shape": {"path": "", "stroke_deg": 1.0}})
+			gfac_data["factors"] = arr
+			_map_mfac = arr.size() - 1
+			_rebuild_gf_rows()
+			_refresh_map_layers()
+			_switch_tool_pen()
+			_set_status(UiText.t("已新建因子 fac%d（kind 暂为 buffer）：钢笔画几何；力度字典/kind 在「世界」页配" % fac_n))
+		"svg":
+			var space := "route"
+			if map_svg_space_pick.item_count > 0 and map_svg_space_pick.selected >= 0:
+				space = str(map_svg_space_pick.get_item_metadata(map_svg_space_pick.selected))
+			var nid := _svg_create_with(space)
+			if not nid.is_empty():
+				_switch_tool_pen()
+				_set_status(UiText.f("已新建并写盘 %s（空间 %s）：钢笔单击/拖动画锚", [nid, space]))
+		_:
+			_set_status(UiText.t("先勾选一个层（现象层/因子层/SVG 资产层）再新建"))
+
+
+func _on_map_obj_mod() -> void:
+	var layer := _map_active_layer()
+	match layer:
+		"phen":
+			var routes := _map_sel_routes()
+			if routes.is_empty():
+				_set_status(UiText.t("该现象没有路线——先点「新建」"))
+				return
+			if _map_mroute < 0 or _map_mroute >= routes.size():
+				_map_mroute = 0
+		"fac":
+			var fs := _gf_list()
+			if fs.is_empty():
+				_set_status(UiText.t("该世界没有因子——先点「新建」"))
+				return
+			if _map_mfac < 0 or _map_mfac >= fs.size():
+				_map_mfac = 0
+		"svg":
+			var svs := _svg_list()
+			if svs.is_empty():
+				_set_status(UiText.t("没有 SVG 资产——先点「新建」"))
+				return
+			if _map_msvg < 0 or _map_msvg >= svs.size():
+				_map_msvg = 0
+		_:
+			_set_status(UiText.t("先勾选一个层（现象层/因子层/SVG 资产层）再修改"))
+			return
+	_refresh_map_layers()
+	_switch_tool_pen()
+	_set_status(UiText.t("修改：钢笔单击/拖动调整锚与柄；选择模式拖锚/柄；「保存层编辑」落盘"))
+
+
+func _on_map_obj_del() -> void:
+	var layer := _map_active_layer()
+	match layer:
+		"phen":
+			var routes := _map_sel_routes()
+			if routes.is_empty() or _map_mroute < 0 or _map_mroute >= routes.size():
+				_set_status(UiText.t("先在下拉框选择要删除的路线"))
+				return
+			routes.remove_at(_map_mroute)
+			_map_mroute = -1
+			_refresh_map_layers()
+			_set_status(UiText.t("已删除路线（「保存层编辑」落盘）"))
+		"fac":
+			var fs := _gf_list()
+			if _map_mfac < 0 or _map_mfac >= fs.size():
+				_set_status(UiText.t("先在下拉框选择要删除的因子"))
+				return
+			var fid := str((fs[_map_mfac] as Dictionary).get("id", ""))
+			fs.remove_at(_map_mfac)
+			_map_mfac = -1
+			_rebuild_gf_rows()
+			_refresh_map_layers()
+			SettingsStore.save_phenofactors(current_world_id, gfac_data)
+			_set_status(UiText.f("已删除因子 %s（立即写盘；力度字典在「世界」页可复核）", [fid]))
+		"svg":
+			var svs := _svg_list()
+			if _map_msvg < 0 or _map_msvg >= svs.size():
+				_set_status(UiText.t("先在下拉框选择要删除的 SVG 资产"))
+				return
+			_svg_mgr_delete(_map_msvg)  # 使用者门卫 + 立即写盘（素材库同款）
+		_:
+			_set_status(UiText.t("先勾选一个层（现象层/因子层/SVG 资产层）再删除"))
 
 
 func _on_map_save_layers() -> void:

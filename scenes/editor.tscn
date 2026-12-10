@@ -1642,6 +1642,18 @@ text = "因子层"
 layout_mode = 2
 custom_minimum_size = Vector2(170, 0)
 
+[node name="MapObjAddBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+layout_mode = 2
+text = "新建"
+
+[node name="MapObjModBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+layout_mode = 2
+text = "修改"
+
+[node name="MapObjDelBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+layout_mode = 2
+text = "删除"
+
 [node name="MapPhenPick" type="OptionButton" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(150, 0)
@@ -1649,14 +1661,6 @@ custom_minimum_size = Vector2(150, 0)
 [node name="MapRoutePick" type="OptionButton" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(190, 0)
-
-[node name="MapRouteAddBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
-layout_mode = 2
-text = "＋路线"
-
-[node name="MapRouteDelBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
-layout_mode = 2
-text = "✕路线"
 
 [node name="MapFacPick" type="OptionButton" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
 layout_mode = 2
@@ -1674,14 +1678,6 @@ custom_minimum_size = Vector2(150, 0)
 layout_mode = 2
 custom_minimum_size = Vector2(150, 0)
 
-[node name="MapSvgAddBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
-layout_mode = 2
-text = "＋资产"
-
-[node name="MapSvgDelBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
-layout_mode = 2
-text = "✕资产"
-
 [node name="MapEditBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
 layout_mode = 2
 text = "节点编辑…"
@@ -1692,7 +1688,7 @@ text = "标定…"
 
 [node name="MapSvgMgrBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
 layout_mode = 2
-text = "SVG 资源管理…"
+text = "素材库…"
 
 [node name="MapSaveLayerBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
 layout_mode = 2

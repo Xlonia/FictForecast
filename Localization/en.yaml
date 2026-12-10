@@ -532,8 +532,6 @@ ui:
   运动路线：—（路线 v2/批M 折中关键帧：逐点 dur=到下一点小时数、w=实体随机偏差 km；加权多路径）: Movement routes: — (keyframe compromise: per-point dur = hours to next point, w = per-entity random deviation km; weighted multi-path)
   现象层（路线网）: Phenomena layer (route network)
   因子层: Factor layer
-  ＋路线: ＋Route
-  ✕路线: ✕Route
   保存层编辑: Save layer edits
   界面字符串（ui 组）的专用窗口：键清单 + 过滤 + 译文编辑；本地化页只保留命名组: Dedicated window for UI strings (ui group): key list + filter + translation editing; the localization page keeps naming groups only
   系统本地化…: System localization…
@@ -576,8 +574,6 @@ ui:
   SVG 资产已保存；: SVG assets saved; 
   地理因子（世界所属；修饰/伸缩/点缓冲/点拖拽）——山脉湖泊大洋的气象修正；targets 为力度 JSON {现象id:力度}；几何从「地图」页·资产层分配；接替因子 0.0.3: Geo factors (world-owned; modify/scale/buffer/drag) - weather corrections by mountains/lakes/oceans; targets is a degree JSON {phen-id: degree}; geometry assigned from the Map page asset layer; succession 0.0.3
   SVG 资产层: SVG asset layer
-  ＋资产: ＋Asset
-  ✕资产: ✕Asset
   离(只读): Off (read-only)
   节点 / 路径编辑: Nodes / paths editing
   标定（赤道 / 0° 经线）: Calibration (equator / 0° meridian)
@@ -586,25 +582,17 @@ ui:
   标定…: Calibration…
   编辑: Edit
   ＋新建: ＋New
-  SVG 资源管理器: SVG asset manager
-  SVG 资源管理…: SVG asset manager…
-  SVG 是独立资源：点「编辑」到地图直接绘制，使用者只读查询: SVG assets are standalone resources: click 'Edit' to draw directly on the map; usage lookup is read-only
   （还没有 SVG 资产——选空间后点「＋新建」）: (no SVG assets yet — pick a space and click '＋New')
   （无使用者）: (unused)
   （未选世界）: (no world selected)
   （无资产——点「＋资产」新建）: (no assets — click '＋Asset' to create)
-  %d 点 · %d 处使用: '%d pts · used in %d place(s)'
   现象 %s·路线: phenomenon %s · route
   现象 %s·覆盖形状: phenomenon %s · coverage shape
   因子 %s: factor %s
   先在「世界」页选择世界，才能新建 SVG 资产: Select a world on the World page before creating SVG assets
-  勾选「SVG 资产层」并选择资产后再删除: Tick 'SVG asset layer' and select an asset before deleting
   先在下拉框选择要删除的 SVG 资产: Select the SVG asset to delete in the dropdown first
-  已删除 SVG 资产（「保存层编辑」落盘；使用者查询请开「SVG 资源管理…」）: SVG asset deleted ('Save layer edits' writes to disk; check users via 'SVG asset manager…')
-  已新建并写盘 %s（空间 %s）——点「编辑」到地图绘制顶点: Created and saved %s (space %s) — click 'Edit' to draw vertices on the map
   「%s」仍被使用，先解除分配再删除：%s: '%s' is still in use — unassign it before deleting: %s
   已删除 %s（立即写盘）: Deleted %s (written to disk immediately)
-  %s.svgassets.json（共 %d 项；管理器的新建/删除立即写盘；地图层顶点改动仍用「保存层编辑」）: '%s.svgassets.json (%d items; create/delete in the manager writes to disk immediately; vertex edits on the map layer still use ''Save layer edits'')'
   预览：%s %s　｜　日期占位符 {y} {name} {m} {mm} {d} {dd} {wd} {gz}　｜　时间占位符 {H} {HH} {h12} {ampm} {m} {mm} {s} {ss}: 'Preview: %s %s | date placeholders {y} {name} {m} {mm} {d} {dd} {wd} {gz} | time placeholders {H} {HH} {h12} {ampm} {m} {mm} {s} {ss}'
   日期 / 时间格式（时钟显示模板，全局偏好）: Date / time format (clock display templates, global preference)
   时间格式: Time format
@@ -625,7 +613,6 @@ ui:
   路径已闭合: path already closed
   已闭合路径（记得保存）: path closed (remember to save)
   控制柄已调整（记得保存）: handle adjusted (remember to save)
-  已建 SVG 资产 %s（空间 %s）：选「钢笔」工具后单击/拖动画锚；在因子/运动/形状配置里按 id 分配；使用者/删除集中管理见「SVG 资源管理…」: SVG asset %s created (space %s): switch to the Pen tool and click/drag to place anchors; assign by id in factor/movement/shape configs; users and deletion are managed in 'SVG asset manager…'
   已选中 %s——切「钢笔」工具单击/拖动画锚，或选择模式拖锚/柄编辑；改完点「保存层编辑」: '%s' selected — switch to the Pen tool and click/drag to draw, or drag anchors/handles in Select mode; finish with 'Save layer edits'
   路线 %d 锚 %d 已移动%s（记得保存）: route %d anchor %d moved%s (remember to save)
   SVG 资产锚 %d 已移动（记得保存）: SVG asset anchor %d moved (remember to save)
@@ -638,3 +625,43 @@ ui:
   平滑↔转角：有柄=平滑，无柄=转角；画布双击锚同效: Smooth/corner: with handles = smooth, without = corner; double-clicking an anchor on the canvas does the same
   删除锚（前后段自动缝合）: delete anchor (adjacent segments spliced)
   已添加路线：切「钢笔」工具后在地图上单击/拖动画出锚: route added: switch to the Pen tool and click/drag anchors on the map
+  素材库（SVG 资产）: Asset library (SVG assets)
+  绑定到当前路线: Bind to current route
+  绑定到当前因子: Bind to current factor
+  绑定到当前形状: Bind to current shape
+  绑定选中素材；空间不符会被拒绝（路线=归一化，因子=世界度，形状=本地km）: Bind the selected asset; mismatched space is refused (route = normalized, factor = world degrees, shape = local km)
+  素材库只浏览与选择；编辑在地图工具（双击素材行直达）: The library only browses and picks; editing happens with the map tools (double-click a row to jump there)
+  导出素材 SVG（FFV）: Export asset SVG (FFV)
+  %s.svgassets.json（共 %d 项；新建/复制/删除立即写盘；地图上的锚编辑仍用「保存层编辑」）: %s.svgassets.json (%d items; create/copy/delete writes to disk immediately; anchor edits on the map still use 'Save layer edits')
+  %d 锚 · %d 处使用: %d anchors · used in %d place(s)
+  复制: Duplicate
+  复制几何与空间为新素材（id 防重号；绑定关系不跟随）: duplicate geometry and space into a new asset (unique id; assignments do not follow)
+  导出 FFV: Export FFV
+  导出为 SVG（ffv 命名空间；素材无标注，durs/devs 留空）: export as SVG (ffv namespace; assets carry no annotations, durs/devs left empty)
+  先单击选中一个素材，再点绑定: click to select an asset first, then bind
+  「%s」是 %s 空间素材，不能绑定到该目标（需要 %s）: '%s' is a %s-space asset and cannot bind to that target (needs %s)
+  先在地图页·现象层选中一条路线（路线几何下拉）: select a route first (map page · phenomena layer, route geometry dropdown)
+  已把 %s 绑定为当前路线的几何（「保存层编辑」落盘）: %s bound as the current route's geometry ('Save layer edits' writes to disk)
+  先在地图页·因子层选中一个因子: select a factor first (map page · factor layer)
+  已把 %s 绑定为当前因子的几何（「保存层编辑」落盘）: %s bound as the current factor's geometry ('Save layer edits' writes to disk)
+  先在「现象」页选中现象: select a phenomenon on the Phenomena page first
+  已把 %s 绑定为现象「%s」的覆盖形状（km 空间，记得保存现象）: %s bound as phenomenon '%s' coverage shape (km space; remember to save the phenomenon)
+  已复制 %s → %s（几何与空间相同；绑定关系不跟随）: duplicated %s → %s (same geometry and space; assignments do not follow)
+  已导出素材 %s → %s: exported asset %s → %s
+  已新建并写盘 %s（空间 %s）——双击素材或点「编辑」到地图绘制: created and saved %s (space %s) — double-click the asset or click 'Edit' to draw on the map
+  已新建因子 fac%d（kind 暂为 buffer）：钢笔画几何；力度字典/kind 在「世界」页配: factor fac%d created (kind is buffer for now): draw geometry with the pen; degree dict/kind are configured on the World page
+  已新建并写盘 %s（空间 %s）：钢笔单击/拖动画锚: created and saved %s (space %s): click/drag with the pen to place anchors
+  先勾选一个层（现象层/因子层/SVG 资产层）再新建: tick a layer first (phenomena/factor/SVG asset) before creating
+  该现象没有路线——先点「新建」: this phenomenon has no route — click 'Create' first
+  该世界没有因子——先点「新建」: this world has no factor — click 'Create' first
+  没有 SVG 资产——先点「新建」: no SVG assets — click 'Create' first
+  先勾选一个层（现象层/因子层/SVG 资产层）再修改: tick a layer first before modifying
+  修改：钢笔单击/拖动调整锚与柄；选择模式拖锚/柄；「保存层编辑」落盘: Modify: click/drag with the pen to adjust anchors and handles, or drag them in Select mode; 'Save layer edits' writes to disk
+  先在下拉框选择要删除的路线: select the route to delete in the dropdown first
+  已删除路线（「保存层编辑」落盘）: route deleted ('Save layer edits' writes to disk)
+  先在下拉框选择要删除的因子: select the factor to delete in the dropdown first
+  已删除因子 %s（立即写盘；力度字典在「世界」页可复核）: factor %s deleted (written to disk immediately; the degree dict can be reviewed on the World page)
+  先勾选一个层（现象层/因子层/SVG 资产层）再删除: tick a layer first before deleting
+  新建: Create
+  修改: Modify
+  素材库…: Asset library…
