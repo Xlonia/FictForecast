@@ -4818,6 +4818,18 @@ func _map_motion(pos: Vector2) -> void:
 		"ghandle":
 			_map_drag_pt = _geo_uv_to_val(_px_to_uv(pos, rect), _geo_target())
 			map_view.queue_redraw()
+		"gseg":
+			# 批X PS 手感：拖线段=该段两端锚随动（实时写回）
+			var tgx := _geo_target()
+			if not tgx.is_empty():
+				var dvx: Vector2 = _geo_uv_to_val(_px_to_uv(pos, rect), tgx) - _map_shape_grab_mouse_val
+				var anchx: Array = (_map_shape_start_anchors as Array).duplicate(true)
+				var six := int(str(_map_drag_node).get_slice(":", 1))
+				if six >= 0 and six + 1 < anchx.size():
+					anchx[six]["pos"] = (anchx[six]["pos"] as Vector2) + dvx
+					anchx[six + 1]["pos"] = (anchx[six + 1]["pos"] as Vector2) + dvx
+					_geo_set_d(tgx, _d_from_anchors(anchx, _geo_closed(tgx), _geo_fmt(tgx)))
+					map_view.queue_redraw()
 		"geo_shape":
 			# 批W：整体移动——以鼠标值的位移平移全部锚（实时写回）
 			var tgw := _geo_target()
@@ -4896,7 +4908,7 @@ func _map_press(mb: InputEventMouseButton) -> void:
 			return
 		var parsedp: Dictionary = _parse_anchors(_geo_d(tp))
 		var anchp: Array = parsedp["anchors"]
-		if anchp.size() >= 3 and not bool(parsedp["closed"]) \
+		if _geo_space(tp) != "route" and anchp.size() >= 3 and not bool(parsedp["closed"]) \
 				and _geo_val_to_px(anchp[0]["pos"], tp, rect).distance_to(mb.position) <= 11.0:
 			_pen_close(tp)
 			return
@@ -4941,8 +4953,8 @@ func _map_press(mb: InputEventMouseButton) -> void:
 		return
 	var hit := _map_hit(mb.position, rect)
 	# 批W：Ctrl+按锚 = 整体移动图形（因子层批复；三空间通用）
-	if (hit.begins_with("snode:") or hit.begins_with("pnode:") or hit.begins_with("fnode:")) \
-			and Input.is_key_pressed(KEY_CTRL):
+	if (hit.begins_with("snode:") or hit.begins_with("pnode:") or hit.begins_with("fnode:")
+			or hit.begins_with("gseg:")) and Input.is_key_pressed(KEY_CTRL):
 		_begin_geo_shape_drag(hit, mb, rect)
 		map_view.mouse_default_cursor_shape = Control.CURSOR_DRAG
 		map_view.queue_redraw()
@@ -4955,6 +4967,13 @@ func _map_press(mb: InputEventMouseButton) -> void:
 		var a0: Dictionary = anch0[_geo_sel]
 		var side0 := hit.get_slice(":", 1)
 		_map_drag_pt = (a0["pos"] as Vector2) + (a0.get("h_" + side0, Vector2.ZERO) as Vector2)
+	elif hit.begins_with("gseg:"):
+		_map_drag = "gseg"
+		_map_drag_node = hit
+		var tgs := _geo_target()
+		_map_shape_start_anchors = (_parse_anchors(_geo_d(tgs))["anchors"] as Array).duplicate(true)
+		_map_shape_grab_mouse_val = _geo_uv_to_val(_px_to_uv(mb.position, rect), tgs)
+		_geo_sel = -1
 	elif hit.begins_with("city:"):
 		# 批W：城市定位勾选框打开时才到这里——选中并拖动一步到位
 		_map_drag = "city"
@@ -5027,8 +5046,10 @@ func _map_release(mb: InputEventMouseButton) -> void:
 	if was == "pan":
 		if _map_drag_moved < 4.0:
 			var uv := _px_to_uv(mb.position, _map_rect())
-			if _map_tool == "select":
-				_click_place(uv)  # 选择模式下的空点 = 既有「点击定点」；钢笔在 press 分支自己结算
+			# 批X 实锤（覆盖洛沅定位的元凶）：点击定点锁进「城市定位」勾选——
+			# 不勾选时点击地图绝不写城市定位
+			if _map_tool == "select" and _map_city_edit:
+				_click_place(uv)
 	elif was == "pen":
 		var tr := _geo_target()
 		if not tr.is_empty():
@@ -5040,6 +5061,9 @@ func _map_release(mb: InputEventMouseButton) -> void:
 	elif was == "geo_shape":
 		_refresh_map_layers()
 		_set_status(UiText.t("已整体移动图形（Ctrl 拖动；「保存层编辑」落盘）"))
+	elif was == "gseg":
+		_refresh_map_layers()
+		_set_status(UiText.t("线段已移动（两端锚随动；「保存层编辑」落盘）"))
 	elif was == "pnode" or was == "fnode" or was == "snode":
 		_map_node_writeback(node)  # 批W 勘误（第三实锤）：必须传完整命中串——写回要从中解析锚下标；
 		# 原传 was（仅类型）→ substr 得空 → 静默无效（「端点不能拖动」的最终根因）
@@ -5709,6 +5733,18 @@ func _geo_float_refresh() -> void:
 		geo_float_win.popup()
 
 
+## 批X：PS 手感键盘——Esc 停止新点绘制；Enter 曲线成形（中止钢笔接续）。
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and (event as InputEventKey).pressed \
+			and not (event as InputEventKey).echo:
+		var code: int = (event as InputEventKey).keycode
+		if _map_tool == "pen" and (code == KEY_ESCAPE or code == KEY_ENTER or code == KEY_KP_ENTER):
+			map_tool_pick.select(0)
+			_map_tool = "select"
+			map_view.queue_redraw()
+			_set_status(UiText.t("钢笔已收笔（Esc/Enter）：选择模式拖锚/柄，或再切钢笔续画"))
+
+
 ## Ctrl+按锚：整体移动图形（批W 批复「Ctrl 键拖动整个图形」）——三空间通用。
 func _begin_geo_shape_drag(hit: String, mb: InputEventMouseButton, rect: Rect2) -> void:
 	_map_drag = "geo_shape"
@@ -5794,6 +5830,9 @@ func _pen_place(t: Dictionary, pos: Vector2, smooth_handle: Vector2) -> void:
 func _pen_close(t: Dictionary) -> void:
 	if t.is_empty():
 		return
+	if _geo_space(t) == "route":
+		_set_status(UiText.t("运动层不闭合——路线是一去不返的开放路径"))
+		return
 	var parsed: Dictionary = _parse_anchors(_geo_d(t))
 	if (parsed["anchors"] as Array).size() < 3:
 		_set_status(UiText.t("至少 3 个锚才能闭合"))
@@ -5804,6 +5843,28 @@ func _pen_close(t: Dictionary) -> void:
 	_geo_set_d(t, _d_from_anchors(parsed["anchors"], true, _geo_fmt(t)))
 	_refresh_map_layers()
 	_set_status(UiText.t("已闭合路径（记得保存）"))
+
+
+## 线段命中（批X PS 手感）：距采样曲线 ≤6px 处返回其所属段（si→si+1）。
+func _map_hit_geo_seg(pos: Vector2, rect: Rect2) -> String:
+	var t := _geo_target()
+	if t.is_empty():
+		return ""
+	var parsed: Dictionary = WeatherEngine._parse_route_verts(_geo_d(t))
+	var segs: Array = parsed["segs"]
+	var best_d := 6.0
+	var best_i := -1
+	for si in segs.size():
+		var spts: PackedVector2Array = segs[si]
+		for j in range(1, spts.size()):
+			var a_px := _geo_val_to_px(spts[j - 1], t, rect)
+			var b_px := _geo_val_to_px(spts[j], t, rect)
+			var q := Geometry2D.get_closest_point_to_segment(pos, a_px, b_px)
+			var dd := q.distance_to(pos)
+			if dd <= best_d:
+				best_d = dd
+				best_i = si
+	return "gseg:%d" % best_i if best_i >= 0 else ""
 
 
 ## 选中锚的控制柄命中（柄只画在选中锚上——PS 口径）。
@@ -5858,7 +5919,7 @@ func _draw_geo_overlays() -> void:
 	var anch: Array = parsed["anchors"]
 	if anch.is_empty():
 		return
-	if _map_tool == "select" and _geo_sel >= 0 and _geo_sel < anch.size():
+	if _geo_sel >= 0 and _geo_sel < anch.size():  # 批X：钢笔模式下点选锚同样显示柄
 		var a: Dictionary = anch[_geo_sel]
 		var apos: Vector2 = a["pos"]
 		var dside := ""
@@ -5878,7 +5939,7 @@ func _draw_geo_overlays() -> void:
 			map_view.draw_line(ap, tip, Color(0.95, 0.85, 0.4, 0.9), 1.2)
 			map_view.draw_circle(tip, 4.0, Color(0.95, 0.85, 0.4))
 		map_view.draw_rect(Rect2(ap - Vector2(5, 5), Vector2(10, 10)), Color(0.98, 0.95, 0.75), false, 2.0)
-	if _map_tool == "pen" and not bool(parsed["closed"]):
+	if _map_tool == "pen" and not bool(parsed["closed"]) and _geo_space(t) != "route":
 		# 起点闭合指示（≥3 锚才可闭合）
 		if anch.size() >= 3 and _map_mouse_px.x >= 0:
 			var fp := _geo_val_to_px(anch[0]["pos"], t, rect)
@@ -7090,6 +7151,9 @@ func _map_hit(pos: Vector2, rect: Rect2) -> String:
 		var hs := _map_hit_svg_node(pos, rect)
 		if hs != "":
 			return hs
+	var gs := _map_hit_geo_seg(pos, rect)
+	if gs != "":
+		return gs  # 批X：线段命中在所有锚之后——锚体永远优先，线段只接管锚之间的曲线
 	# 批W：城市定位勾选框（默认关）——勾选后才可选中/拖动城市，平时点击零误触
 	if _map_city_edit:
 		for id in _map_cities:
