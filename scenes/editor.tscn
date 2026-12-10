@@ -1638,6 +1638,10 @@ text = "现象层（路线网）"
 layout_mode = 2
 text = "因子层"
 
+[node name="MapCityEditCheck" type="CheckBox" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+layout_mode = 2
+text = "城市定位"
+
 [node name="MapToolPick" type="OptionButton" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
 layout_mode = 2
 custom_minimum_size = Vector2(170, 0)
@@ -1653,6 +1657,10 @@ text = "修改"
 [node name="MapObjDelBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
 layout_mode = 2
 text = "删除"
+
+[node name="MapFloatBtn" type="Button" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
+layout_mode = 2
+text = "锚浮窗"
 
 [node name="MapPhenPick" type="OptionButton" parent="Root/Column/Tabs/MapTab/MapLayerRow"]
 layout_mode = 2

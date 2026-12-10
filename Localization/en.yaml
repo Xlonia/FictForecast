@@ -677,3 +677,9 @@ ui:
   锚 %d / %d: anchor %d / %d
   锚 %d（◀▶切换）: anchor %d (◀▶ to switch)
   删除锚: delete anchor
+  城市定位: City placement
+  锚浮窗: Anchor popup
+  城市定位已开启：点击选中、按住拖动城市: City placement ON: click to select, hold and drag to move a city
+  城市定位已关闭：点击地图不再碰城市标点: City placement OFF: clicking the map no longer touches city markers
+  已整体移动图形（Ctrl 拖动；「保存层编辑」落盘）: whole shape moved (Ctrl-drag; 'Save layer edits' writes to disk)
+  勾选层并选择对象后，浮窗显示其锚: tick a layer and select an object first; the popup then shows its anchors
