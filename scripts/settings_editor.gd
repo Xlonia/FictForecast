@@ -4808,6 +4808,15 @@ func _map_motion(pos: Vector2) -> void:
 		"ghandle":
 			_map_drag_pt = _geo_uv_to_val(_px_to_uv(pos, rect), _geo_target())
 			map_view.queue_redraw()
+		"snode":
+			# 批V 勘误：match 原缺此分支——SVG 锚拖动从未生效（「端点不能移动」实锤）
+			var uvs := _px_to_uv(pos, rect) + _map_drag_uv_off
+			var sa := _map_sel_asset()
+			var spa := "route"
+			if not sa.is_empty():
+				spa = _asset_space(sa)
+			_svg_drag_pt = _svg_uv_to_val(uvs, spa, _svg_drag_anchor)
+			map_view.queue_redraw()
 		"pnode", "fnode":
 			var uv := _px_to_uv(pos, rect) + _map_drag_uv_off
 			var lln := MapProjection.from_uv(uv, _map_cfg())
@@ -4842,7 +4851,8 @@ func _map_press(mb: InputEventMouseButton) -> void:
 	var cfg := _map_cfg()
 	if mb.double_click:
 		if _map_tool == "pen":
-			return  # 钢笔双击已按两次按下落了锚（PS 口径），不再复位视图
+			_pen_close(_geo_target())  # 批V：双击=闭合（因子层等封闭图形的常用收尾；<3 锚会有提示）
+			return
 		# D2：双击锚 = 平滑↔转角；空白处双击仍复位视图
 		var hd := _map_hit(mb.position, rect)
 		var kk := -1
@@ -4873,6 +4883,15 @@ func _map_press(mb: InputEventMouseButton) -> void:
 				and _geo_val_to_px(anchp[0]["pos"], tp, rect).distance_to(mb.position) <= 11.0:
 			_pen_close(tp)
 			return
+		# 批V：钢笔下按中已有锚/柄 = 拖动移动（端点必须能移动）；工具保持钢笔
+		_map_tool = "select"
+		var hita := _map_hit(mb.position, rect)
+		_map_tool = "pen"
+		if hita != "":
+			_map_tool = "select"
+			_map_press(mb)  # 复用选择分支起拖（motion/落定写回均按既有锚语义）
+			_map_tool = "pen"
+			return
 		_map_drag = "pen"
 		_map_drag_grab = mb.position
 		_map_drag_start = _geo_uv_to_val(_px_to_uv(mb.position, rect), tp)  # 按下值=锚位置
@@ -4885,6 +4904,9 @@ func _map_press(mb: InputEventMouseButton) -> void:
 			# 把点中的一列认作 0° 经线 → 换算出图片中点的经度
 			var center := _round2(MapProjection.center_long_for_zero_at(uv.x, cfg))
 			cfg["center_long"] = center
+			if map_texture != null:
+				cfg["prime_px"] = _px_to_uv(uv, rect).x * float(map_texture.get_width())
+				cfg["pixel_anchored"] = true  # 像素线锚定（批T-2/批V）：px 为准，度数同步派生
 			_set_map_pick("")
 			_sync_map_controls()
 			_set_status(UiText.f("已把该位置设为 0° 经线：中央经线 = %.2f°（记得保存）", [center]))
@@ -4893,6 +4915,9 @@ func _map_press(mb: InputEventMouseButton) -> void:
 				_set_status(UiText.t("请点在参考图的上下缘之间"))
 				return
 			_apply_equator_window(uv.y, cfg)
+			if map_texture != null:
+				cfg["equator_px"] = uv.y * float(map_texture.get_height())
+				cfg["pixel_anchored"] = true  # 像素线锚定（批T-2/批V）
 			_set_map_pick("")
 			_sync_map_controls()
 			_set_status(UiText.f("已把该行设为赤道：上缘 %.2f°、下缘 %.2f°（记得保存）", [cfg["lat_top"], cfg["lat_bottom"]]))
@@ -4907,10 +4932,15 @@ func _map_press(mb: InputEventMouseButton) -> void:
 		var side0 := hit.get_slice(":", 1)
 		_map_drag_pt = (a0["pos"] as Vector2) + (a0.get("h_" + side0, Vector2.ZERO) as Vector2)
 	elif hit.begins_with("city:"):
+		var cid := hit.substr(5)
+		if map_city_id != cid:
+			# 批V：第一下只选中——误触不再拖动城市（再按住同一城市才进入拖动）
+			map_city_id = cid
+			_select_map_city_pick()
+			map_view.queue_redraw()
+			return
 		_map_drag = "city"
-		_map_drag_city = hit.substr(5)
-		map_city_id = _map_drag_city
-		_select_map_city_pick()
+		_map_drag_city = cid
 		_map_drag_uv = _city_uv(_map_drag_city)
 		_map_drag_offset = _map_drag_uv - _px_to_uv(mb.position, rect)
 	elif hit.begins_with("pnode:"):
@@ -4918,6 +4948,7 @@ func _map_press(mb: InputEventMouseButton) -> void:
 		_map_drag_node = hit
 		var pp := hit.substr(6).split(":")
 		_geo_sel = int(pp[1])  # 选中锚：控制柄画在这（批U）
+		_geo_float_refresh()
 		var verts: PackedVector2Array = WeatherEngine._parse_route_verts(
 				str(_map_sel_routes()[int(pp[0])].get("d", "")))["verts"]
 		_map_drag_pt = verts[int(pp[1])]
@@ -4926,6 +4957,7 @@ func _map_press(mb: InputEventMouseButton) -> void:
 		_map_drag = "snode"
 		_map_drag_node = hit
 		_geo_sel = int(hit.substr(6))  # 选中锚：控制柄画在这（批U）
+		_geo_float_refresh()
 		var rect0 := _map_rect()
 		_svg_drag_anchor = MapProjection.from_uv(_px_to_uv(map_view.size * 0.5, rect0), _map_cfg())
 		var a0 := _map_sel_asset()
@@ -5237,10 +5269,32 @@ func _build_map_subwindows() -> void:
 			src2.remove_child(n)
 			cbox.add_child(n)
 	var chint := Label.new()
-	chint.text = UiText.t("先点「点选 0° 经线」或「点选赤道」，再在地图上点对应的线；像素线锚定与 ± 微调见第二批")
+	chint.text = UiText.t("点选后线即锚定到像素；±1/±10 逐像素微调；度数同步派生，保存落盘世界")
 	chint.modulate = Color(0.72, 0.78, 0.88)
 	chint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	cbox.add_child(chint)
+	# 像素线标定（批T-2/批V）：两行 = 0° 经线 / 赤道，各带 ±1/±10 与只读换算对照
+	for cfg_v in [["prime", "0° 经线"], ["equator", "赤道"]]:
+		var crow := HBoxContainer.new()
+		crow.add_theme_constant_override("separation", 4)
+		var clab := Label.new()
+		clab.text = UiText.t(str(cfg_v[1]))
+		clab.custom_minimum_size = Vector2(64, 0)
+		crow.add_child(clab)
+		for step in [-10.0, -1.0, 1.0, 10.0]:
+			var nb := Button.new()
+			nb.text = ("+" if step > 0 else "−") + str(int(absf(step)))
+			nb.pressed.connect(_cal_nudge.bind(str(cfg_v[0]), step))
+			crow.add_child(nb)
+		var info := Label.new()
+		info.modulate = Color(0.72, 0.78, 0.88)
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		crow.add_child(info)
+		cbox.add_child(crow)
+		if str(cfg_v[0]) == "prime":
+			cal_prime_info = info
+		else:
+			cal_equator_info = info
 
 
 func _on_map_edit_win() -> void:
@@ -5250,7 +5304,60 @@ func _on_map_edit_win() -> void:
 
 func _on_map_cal_win() -> void:
 	_build_map_subwindows()
+	_cal_refresh_labels()
 	map_cal_win.popup_centered()
+
+
+## 像素线标定（批T-2/批V）：px 为锚，度数同步派生——缩放/平移不漂移。
+func _cal_apply_prime(px: float) -> void:
+	var cfg := _map_cfg()
+	if map_texture == null:
+		return
+	var u := clampf(px / float(map_texture.get_width()), 0.0, 1.0)
+	var err_lon := MapProjection.from_uv(Vector2(u, 0.5), cfg).y
+	cfg["center_long"] = _round2(MapProjection.wrap_long(float(cfg["center_long"]) - err_lon))
+	cfg["prime_px"] = px
+	cfg["pixel_anchored"] = true
+	_sync_map_controls(false)
+	map_view.queue_redraw()
+
+
+func _cal_apply_equator(py: float) -> void:
+	if map_texture == null:
+		return
+	_apply_equator_window(py / float(map_texture.get_height()), _map_cfg())
+	_map_cfg()["equator_px"] = py
+	_map_cfg()["pixel_anchored"] = true
+
+
+func _cal_nudge(which: String, dpx: float) -> void:
+	var cfg := _map_cfg()
+	if map_texture == null:
+		_set_status(UiText.t("先在「世界」页加载参考图，再标定"))
+		return
+	if which == "prime":
+		_cal_apply_prime(float(cfg.get("prime_px", float(map_texture.get_width()) * 0.5)) + dpx)
+	else:
+		_cal_apply_equator(float(cfg.get("equator_px", float(map_texture.get_height()) * 0.5)) + dpx)
+	_cal_refresh_labels()
+	_set_status(UiText.t("已微调像素线（度数同步派生；「保存」落盘世界）"))
+
+
+func _cal_refresh_labels() -> void:
+	if cal_prime_info == null or cal_equator_info == null:
+		return
+	var cfg := _map_cfg()
+	if map_texture == null:
+		cal_prime_info.text = UiText.t("（未加载参考图）")
+		cal_equator_info.text = UiText.t("（未加载参考图）")
+		return
+	var anchored := "　" + UiText.t("已锚定像素") if bool(cfg.get("pixel_anchored", false)) else ""
+	cal_prime_info.text = UiText.f("px %d → 中央经线 %.2f°%s",
+			[int(cfg.get("prime_px", float(map_texture.get_width()) * 0.5)),
+			float(cfg.get("center_long", 0.0)), anchored])
+	cal_equator_info.text = UiText.f("px %d → 上缘 %.2f° / 下缘 %.2f°%s",
+			[int(cfg.get("equator_px", float(map_texture.get_height()) * 0.5)),
+			float(cfg.get("lat_top", 90.0)), float(cfg.get("lat_bottom", -90.0)), anchored])
 
 
 # —— 批U：锚模型（贝塞尔控制柄）与统一几何目标 ——
@@ -5368,6 +5475,194 @@ func _geo_uv_to_val(uv: Vector2, t: Dictionary) -> Vector2:
 		var anchor := MapProjection.from_uv(_px_to_uv(map_view.size * 0.5, _map_rect()), _map_cfg())
 		return _svg_uv_to_val(uv, "km", anchor)
 	return _svg_uv_to_val(uv, "deg", Vector2.ZERO)
+
+
+# —— 批V：锚浮窗（显示选中锚；◀▶ 左右切换目标点；路线锚带 dur/w）——
+
+var geo_float_win: Window = null
+var geo_float_box: VBoxContainer = null
+
+
+func _build_geo_float_win() -> void:
+	geo_float_win = Window.new()
+	geo_float_win.title = UiText.t("锚")
+	geo_float_win.size = Vector2i(340, 0)  # 高度随内容
+	geo_float_win.visible = false  # 仅选中锚时出现（批V）
+	geo_float_win.close_requested.connect(func() -> void:
+		geo_float_win.hide()
+		_geo_sel = -1
+		map_view.queue_redraw())
+	add_child(geo_float_win)
+	geo_float_win.position = Vector2(360, 140)
+	geo_float_box = VBoxContainer.new()
+	geo_float_box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	geo_float_box.add_theme_constant_override("separation", 4)
+	geo_float_win.add_child(geo_float_box)
+
+
+## 选中锚变化/写回后重建浮窗内容（高频写回只走 queue_redraw，不重建）。
+func _geo_float_refresh() -> void:
+	var tf := _geo_target()
+	var anch: Array = []
+	if not tf.is_empty():
+		anch = _parse_anchors(_geo_d(tf))["anchors"]
+	if _geo_sel < 0 or _geo_sel >= anch.size():
+		if geo_float_win != null and geo_float_win.visible:
+			geo_float_win.hide()
+		return
+	if geo_float_win == null:
+		_build_geo_float_win()
+	geo_float_win.title = UiText.f("锚 %d / %d", [_geo_sel + 1, anch.size()])
+	_clear_children(geo_float_box)
+	var a: Dictionary = anch[_geo_sel]
+	# ◀ ▶（批复口径：左/右切换目标点）
+	var nav := HBoxContainer.new()
+	var prev := Button.new()
+	prev.text = "◀"
+	prev.pressed.connect(func() -> void:
+		_geo_sel = (_geo_sel - 1 + anch.size()) % anch.size()
+		_geo_float_refresh())
+	nav.add_child(prev)
+	var idx_lab := Label.new()
+	idx_lab.text = UiText.f("锚 %d（◀▶切换）", [_geo_sel + 1])
+	idx_lab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	idx_lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nav.add_child(idx_lab)
+	var next := Button.new()
+	next.text = "▶"
+	next.pressed.connect(func() -> void:
+		_geo_sel = (_geo_sel + 1) % anch.size()
+		_geo_float_refresh())
+	nav.add_child(next)
+	geo_float_box.add_child(nav)
+	# 坐标（随空间）；写回走锚模型，不打断输入
+	var write_pos := func(v: Vector2) -> void:
+		anch[_geo_sel]["pos"] = v
+		_geo_set_d(tf, _d_from_anchors(anch, _geo_closed(tf), _geo_fmt(tf)))
+		map_view.queue_redraw()
+	var sp := _geo_space(tf)
+	var pos_row := HBoxContainer.new()
+	pos_row.add_theme_constant_override("separation", 4)
+	if sp == "km":
+		var ek := Label.new()
+		ek.text = UiText.t("东km")
+		pos_row.add_child(ek)
+		var es := SpinBox.new()
+		es.min_value = -20000.0
+		es.max_value = 20000.0
+		es.step = 1.0
+		es.value = (a["pos"] as Vector2).x
+		es.value_changed.connect(func(v: float) -> void: write_pos.call(Vector2(v, (anch[_geo_sel]["pos"] as Vector2).y)))
+		pos_row.add_child(es)
+		var nk := Label.new()
+		nk.text = UiText.t("北km")
+		pos_row.add_child(nk)
+		var ns := SpinBox.new()
+		ns.min_value = -20000.0
+		ns.max_value = 20000.0
+		ns.step = 1.0
+		ns.value = (a["pos"] as Vector2).y
+		ns.value_changed.connect(func(v: float) -> void: write_pos.call(Vector2((anch[_geo_sel]["pos"] as Vector2).x, v)))
+		pos_row.add_child(ns)
+	elif sp == "deg":
+		var lat_l := Label.new()
+		lat_l.text = UiText.t("纬度")
+		pos_row.add_child(lat_l)
+		var lats := SpinBox.new()
+		lats.min_value = -90.0
+		lats.max_value = 90.0
+		lats.step = 0.01
+		lats.value = (a["pos"] as Vector2).y
+		lats.value_changed.connect(func(v: float) -> void: write_pos.call(Vector2((anch[_geo_sel]["pos"] as Vector2).x, v)))
+		pos_row.add_child(lats)
+		var lon_l := Label.new()
+		lon_l.text = UiText.t("经度")
+		pos_row.add_child(lon_l)
+		var lons := SpinBox.new()
+		lons.min_value = -180.0
+		lons.max_value = 180.0
+		lons.step = 0.01
+		lons.value = (a["pos"] as Vector2).x
+		lons.value_changed.connect(func(v: float) -> void: write_pos.call(Vector2(v, (anch[_geo_sel]["pos"] as Vector2).y)))
+		pos_row.add_child(lons)
+	else:
+		var xl := Label.new()
+		xl.text = "x"
+		pos_row.add_child(xl)
+		var xs := SpinBox.new()
+		xs.min_value = 0.0
+		xs.max_value = 1.0
+		xs.step = 0.001
+		xs.value = (a["pos"] as Vector2).x
+		xs.value_changed.connect(func(v: float) -> void: write_pos.call(Vector2(v, (anch[_geo_sel]["pos"] as Vector2).y)))
+		pos_row.add_child(xs)
+		var yl := Label.new()
+		yl.text = "y"
+		pos_row.add_child(yl)
+		var ys := SpinBox.new()
+		ys.min_value = 0.0
+		ys.max_value = 1.0
+		ys.step = 0.001
+		ys.value = (a["pos"] as Vector2).y
+		ys.value_changed.connect(func(v: float) -> void: write_pos.call(Vector2((anch[_geo_sel]["pos"] as Vector2).x, v)))
+		pos_row.add_child(ys)
+	geo_float_box.add_child(pos_row)
+	# 路线锚专属：dur / w（ann[k]）
+	if str(tf.get("kind")) == "phen":
+		var route: Dictionary = tf["route"]
+		var ann_v: Variant = route.get("ann")
+		var ann: Array = ann_v if typeof(ann_v) == TYPE_ARRAY else []
+		if _geo_sel < ann.size():
+			var ann_row := HBoxContainer.new()
+			ann_row.add_theme_constant_override("separation", 4)
+			var dl := Label.new()
+			dl.text = UiText.t("到下一点(h)")
+			ann_row.add_child(dl)
+			var dspin := SpinBox.new()
+			dspin.min_value = 0.0
+			dspin.max_value = 100000.0
+			dspin.step = 1.0
+			dspin.custom_minimum_size = Vector2(96, 0)
+			dspin.value = float((ann[_geo_sel] as Dictionary).get("dur", 0.0))
+			dspin.value_changed.connect(func(v: float) -> void:
+				(ann[_geo_sel] as Dictionary)["dur"] = int(round(v))
+				map_view.queue_redraw())
+			ann_row.add_child(dspin)
+			var wl := Label.new()
+			wl.text = UiText.t("偏差km")
+			ann_row.add_child(wl)
+			var wspin := SpinBox.new()
+			wspin.min_value = 0.0
+			wspin.max_value = 5000.0
+			wspin.step = 1.0
+			wspin.custom_minimum_size = Vector2(84, 0)
+			wspin.value = float((ann[_geo_sel] as Dictionary).get("w", 0.0))
+			wspin.value_changed.connect(func(v: float) -> void:
+				(ann[_geo_sel] as Dictionary)["w"] = int(round(v))
+				map_view.queue_redraw())
+			ann_row.add_child(wspin)
+			geo_float_box.add_child(ann_row)
+	# 平滑 / 删除 / 关闭
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 4)
+	var sm := Button.new()
+	sm.text = UiText.t("平滑")
+	sm.pressed.connect(func() -> void: _geo_toggle_smooth(tf, _geo_sel))
+	btn_row.add_child(sm)
+	var del := Button.new()
+	del.text = UiText.t("删除锚")
+	del.pressed.connect(func() -> void: _geo_delete_anchor(tf, _geo_sel))
+	btn_row.add_child(del)
+	var cls := Button.new()
+	cls.text = UiText.t("关闭")
+	cls.pressed.connect(func() -> void:
+		geo_float_win.hide()
+		_geo_sel = -1
+		map_view.queue_redraw())
+	btn_row.add_child(cls)
+	geo_float_box.add_child(btn_row)
+	if not geo_float_win.visible:
+		geo_float_win.popup()
 
 
 ## 锚平滑↔转角（D2：节点表按钮 + 画布双击同走这里）。平滑=沿邻锚方向合成对称柄
@@ -5591,6 +5886,8 @@ func _on_map_svg_picked(idx: int) -> void:
 var svg_mgr_win: Window = null
 var svg_mgr_rows: VBoxContainer = null
 var svg_mgr_space_pick: OptionButton = null
+var cal_prime_info: Label = null   # 标定子窗：0° 经线 px→度数只读对照
+var cal_equator_info: Label = null # 标定子窗：赤道 px→度数只读对照
 var _lib_sel := -1                 # 素材库选中行（绑定操作的目标）
 var _lib_ffv_idx := -1             # 待导出 FFV 的素材下标
 var _lib_ffv_dialog: FileDialog = null
@@ -6260,6 +6557,7 @@ func _refresh_map_layers() -> void:
 		var na: int = (_parse_anchors(_geo_d(tc))["anchors"] as Array).size() if not tc.is_empty() else 0
 		if _geo_sel >= na:
 			_geo_sel = -1
+	_geo_float_refresh()  # 批V：浮窗随选中/目标变化
 	_map_syncing = was
 	_rebuild_map_node_rows()
 	_update_map_layer_hint()
@@ -6719,15 +7017,17 @@ func _map_hit(pos: Vector2, rect: Rect2) -> String:
 		if uv.x > -900.0 and _uv_to_px(uv, rect).distance_to(pos) <= MAP_CITY_RADIUS:
 			return "city:" + str(id)
 	var cfg := _map_cfg()
-	var pu := MapProjection.to_uv(0.0, 0.0, cfg).x
-	if pos.y >= rect.position.y - 4.0 and pos.y <= rect.end.y + 4.0:
-		for k in _visible_tiles(rect, view):
-			var x := rect.position.x + (pu + float(k) * period) * rect.size.x
-			if x >= view.position.x and x <= view.end.x and absf(x - pos.x) <= MAP_HANDLE_RADIUS:
-				return "prime"
-	var ey := rect.position.y + MapProjection.equator_v(cfg) * rect.size.y
-	if ey >= view.position.y and ey <= view.end.y and absf(ey - pos.y) <= MAP_HANDLE_RADIUS:
-		return "equator"
+	# 批V：赤道/0°经线句柄只在「标定」子窗打开时可拖——平时点击地图不再误触标定
+	if map_cal_win != null and map_cal_win.visible:
+		var pu := MapProjection.to_uv(0.0, 0.0, cfg).x
+		if pos.y >= rect.position.y - 4.0 and pos.y <= rect.end.y + 4.0:
+			for k in _visible_tiles(rect, view):
+				var x := rect.position.x + (pu + float(k) * period) * rect.size.x
+				if x >= view.position.x and x <= view.end.x and absf(x - pos.x) <= MAP_HANDLE_RADIUS:
+					return "prime"
+		var ey := rect.position.y + MapProjection.equator_v(cfg) * rect.size.y
+		if ey >= view.position.y and ey <= view.end.y and absf(ey - pos.y) <= MAP_HANDLE_RADIUS:
+			return "equator"
 	return ""
 
 

@@ -577,7 +577,6 @@ ui:
   离(只读): Off (read-only)
   节点 / 路径编辑: Nodes / paths editing
   标定（赤道 / 0° 经线）: Calibration (equator / 0° meridian)
-  先点「点选 0° 经线」或「点选赤道」，再在地图上点对应的线；像素线锚定与 ± 微调见第二批: First click 'Pick 0° meridian' or 'Pick equator', then click the corresponding line on the map; pixel-line anchoring and ± nudging come in batch 2
   节点编辑…: Node editing…
   标定…: Calibration…
   编辑: Edit
@@ -665,3 +664,16 @@ ui:
   新建: Create
   修改: Modify
   素材库…: Asset library…
+  点选后线即锚定到像素；±1/±10 逐像素微调；度数同步派生，保存落盘世界: After picking, the line is anchored to a pixel; ±1/±10 nudges per pixel; degrees derive in sync and are saved with the world
+  0° 经线: 0° meridian
+  赤道: equator
+  先在「世界」页加载参考图，再标定: load a reference image on the World page before calibrating
+  已微调像素线（度数同步派生；「保存」落盘世界）: pixel line nudged (degrees derive in sync; 'Save' writes the world)
+  （未加载参考图）: (no reference image loaded)
+  已锚定像素: pixel-anchored
+  px %d → 中央经线 %.2f°%s: px %d → center longitude %.2f°%s
+  px %d → 上缘 %.2f° / 下缘 %.2f°%s: px %d → top %.2f° / bottom %.2f°%s
+  锚: Anchor
+  锚 %d / %d: anchor %d / %d
+  锚 %d（◀▶切换）: anchor %d (◀▶ to switch)
+  删除锚: delete anchor
