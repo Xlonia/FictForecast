@@ -599,6 +599,10 @@ func _connect_signals() -> void:
 		_map_tool = "select" if idx == 0 else "pen"
 		_geo_sel = -1
 		map_view.queue_redraw())
+	# 批Z 实锤：点完「新建」按钮焦点留在按钮上——再按 Enter 会**再次触发新建**
+	# （默认位置的点就是这么冒出来的）。地图页所有按钮一律不吃键盘焦点。
+	for btn in $Root/Column/Tabs/MapTab.find_children("", "Button", true, false):
+		(btn as Button).focus_mode = Control.FOCUS_NONE
 	_build_map_subwindows()
 	phen_shape_rand_spin.value_changed.connect(func(v: float) -> void: _phen_set("shape_rand_km", v))
 	phen_shape_asset_pick.item_selected.connect(func(idx: int) -> void:
@@ -6107,6 +6111,7 @@ func _build_svg_mgr_window() -> void:
 	top.add_child(svg_mgr_space_pick)
 	var add_btn := Button.new()
 	add_btn.text = UiText.t("＋新建")
+	add_btn.focus_mode = Control.FOCUS_NONE  # 批Z：Enter 是画布快捷键，按钮不吃焦点
 	add_btn.pressed.connect(_svg_mgr_create)
 	top.add_child(add_btn)
 	var binds := HBoxContainer.new()
@@ -6159,10 +6164,6 @@ func _svg_next_id(arr: Array) -> String:
 	while ids.has("svg%d" % n):
 		n += 1
 	return "svg%d" % n
-
-
-func _svg_seed_pt(space: String) -> String:
-	return "0.5,0.5" if space == "route" else ("20,5" if space == "deg" else "0,0")
 
 
 ## SVG 资产使用者查询（批T 批复「查询其使用者」）：现象路线 / 现象覆盖形状 / 因子几何。
@@ -6394,7 +6395,7 @@ func _svg_create_with(space: String) -> String:
 	if typeof(svg_doc.get("assets")) != TYPE_ARRAY:
 		svg_doc["assets"] = arr
 	var nid := _svg_next_id(arr)
-	arr.append({"id": nid, "space": space, "d": "M %s" % _svg_seed_pt(space)})
+	arr.append({"id": nid, "space": space, "d": ""})  # 批Z：空图起笔——首点由画布第一击创建
 	SettingsStore.save_svg_assets(current_world_id, svg_doc)
 	_map_msvg = arr.size() - 1
 	_refresh_map_layers()
@@ -7025,8 +7026,7 @@ func _on_map_route_add() -> void:
 		return
 	if typeof(e.get("routes")) != TYPE_ARRAY:
 		e["routes"] = []
-	(e["routes"] as Array).append({"d": "M 0.5,0.5", "weight": 1.0,
-			"ann": [{"dur": 24, "w": 0}]})
+	(e["routes"] as Array).append({"d": "", "weight": 1.0, "ann": []})  # 批Z：空路线——首点由画布第一击创建
 	_map_mroute = (e["routes"] as Array).size() - 1
 	_refresh_map_layers()
 	_set_status(UiText.t("已添加路线：切「钢笔」工具后在地图上单击/拖动画出锚"))

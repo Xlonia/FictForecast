@@ -962,6 +962,34 @@ func _run_pen_u_section() -> void:
 	var back: Dictionary = WeatherEngine._parse_anchors(d2a)
 	var back_a: Array = back["anchors"]
 	_check(back_a.size() == 3 and bool(back["closed"]), "发射→读回往返")
+	# 批Z 闭环：声明了空路线的现象 = 零覆盖（与无现象基线逐位一致）；无路线驻留现象不受影响
+	var cdx := ClimateData.load_from_text(
+		"tmean,10,10,10,10\nthigh,12,12,12,12\ntlow,8,8,8,8\nrmean,3,3,3,3\nraint,2,2,2,2\nsnowt,0,0,0,0\nsunlight_h,8,8,8,8\nhumidity,60,60,60,60\n", "pwz")
+	var rulesz := CalendarRules.normalize({"anchor": {"y": 1, "m": 1, "d": 1, "g": {"y": 2000, "m": 1, "d": 1}},
+			"months": [{"id": "m1", "days": 30}, {"id": "m2", "days": 30},
+				{"id": "m3", "days": 30}, {"id": "m4", "days": 30}]})
+	var wz := {"seed": "", "monthly_total_strength": 0.0,
+			"map": {"lat_top": 10.0, "lat_bottom": 0.0, "lon_span": 40.0, "center_long": 20.0}}
+	var cityz := {"lati": 2.0, "long": 20.0, "climate_stability": 1.0}
+	var phenz := [{"id": "ep", "origin": {"p_per_day": 0.5, "lat_min": 0.0, "lat_max": 5.0, "season": [1, 12]},
+			"duration_hours": [48.0, 48.0], "shape": {"type": "ellipse", "axes_km": [4000.0, 4000.0]},
+			"rules": {"temp_high": 5.0, "temp_low": 5.0, "cloud": 0.0, "rain_bias": 0.0},
+			"life": {"attack": 12, "decay": 12, "sustain": 154, "release": 12},
+			"routes": [{"d": "", "weight": 1.0, "ann": []}]}]
+	var framez := {"part": rulesz, "anchor_rules": rulesz, "phenomena": phenz, "match_ok": true}
+	var framez0 := {"part": rulesz, "anchor_rules": rulesz, "phenomena": [], "match_ok": true}
+	var e_empty := WeatherEngine.new(cdx, "pwz", wz, cityz, framez)
+	var e_none := WeatherEngine.new(cdx, "pwz", wz, cityz, framez0)
+	var mr1: Dictionary = e_empty.month_report(120, 3)
+	var mr2: Dictionary = e_none.month_report(120, 3)
+	var s1 := 0.0
+	for de in mr1.day_entries:
+		s1 += float(de.high)
+	var s2 := 0.0
+	for de in mr2.day_entries:
+		s2 += float(de.high)
+	_check(absf(s1 - s2) < 0.01,
+			"空路线现象=零覆盖（月均高温与无现象基线一致 %.3f vs %.3f）" % [s1, s2])
 	_check((back_a[1]["pos"] as Vector2).is_equal_approx(anch2[1]["pos"] as Vector2)
 			and (back_a[1]["h_in"] as Vector2).is_equal_approx(anch2[1]["h_in"] as Vector2),
 			"往返保柄（位置与 h_in 不漂移）")

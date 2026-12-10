@@ -260,7 +260,8 @@ func _spawn_long(rng: RandomNumberGenerator) -> float:
 ## 加权抽路线（批复：多条路径线加权标号）。
 func _pick_route(routes: Array, rng: RandomNumberGenerator) -> Dictionary:
 	if routes.is_empty():
-		return {"pts": PackedVector2Array(), "weight": 1.0}
+		return {}  # 批Z 勘误：无路线现象必须得到「真空」路线——非空兜底字典会误触发
+		# 「声明了路线但没画=零覆盖」守卫，把驻留现象的覆盖也关掉了（selftest 逮住）
 	var total := 0.0
 	for r in routes:
 		total += float(r["weight"])
@@ -992,7 +993,12 @@ func _instance_covers_city(inst: Dictionary, di: int, c_lat: float, c_long: floa
 	var shape: Dictionary = inst["phen"].get("shape", {}) \
 			if typeof(inst["phen"].get("shape")) == TYPE_DICTIONARY else {}
 	var pos: Dictionary
-	var rverts: PackedVector2Array = inst.get("route", {}).get("verts", PackedVector2Array())
+	var rt: Dictionary = inst.get("route", {})
+	var rverts: PackedVector2Array = rt.get("verts", PackedVector2Array())
+	if rverts.is_empty() and not rt.is_empty():
+		# 批Z 闭环：声明了路线但一条都没画（空 d）= 现象不覆盖任何城市
+		# （静态回退仅限「本就没有路线」的驻留现象——空路线不再产生幻影覆盖）
+		return false
 	if rverts.is_empty():
 		pos = _instance_pos_static(inst, off)
 	else:
