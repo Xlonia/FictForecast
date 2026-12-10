@@ -1122,6 +1122,10 @@ custom_minimum_size = Vector2(120, 0)
 layout_mode = 2
 placeholder_text = "新现象ID"
 
+[node name="PhenTrialBtn" type="Button" parent="Root/Column/Tabs/PhenTab/PhenTop"]
+layout_mode = 2
+text = "试运行…"
+
 [node name="PhenNewBtn" type="Button" parent="Root/Column/Tabs/PhenTab/PhenTop"]
 layout_mode = 2
 text = "创建"

@@ -275,6 +275,7 @@ var _ffw_import_dialog: FileDialog   # 导入 .ffw 内容包（拷进 data/ffmod
 @onready var phen_pick: OptionButton = $Root/Column/Tabs/PhenTab/PhenTop/PhenPick
 @onready var phen_new_id: LineEdit = $Root/Column/Tabs/PhenTab/PhenTop/PhenNewId
 @onready var phen_new_btn: Button = $Root/Column/Tabs/PhenTab/PhenTop/PhenNewBtn
+@onready var phen_trial_btn: Button = $Root/Column/Tabs/PhenTab/PhenTop/PhenTrialBtn
 @onready var phen_del_btn: Button = $Root/Column/Tabs/PhenTab/PhenTop/PhenDelBtn
 @onready var phen_name_edit: LineEdit = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/PhenNameRow/PhenNameEdit
 @onready var phen_scale_spin: SpinBox = $Root/Column/Tabs/PhenTab/PhenScroll/PhenForm/ScaleRow/PhenScaleSpin
@@ -543,6 +544,7 @@ func _connect_signals() -> void:
 	phen_world_pick.item_selected.connect(_on_phen_world_picked)
 	phen_pick.item_selected.connect(_on_phen_picked)
 	phen_new_btn.pressed.connect(_on_phen_created)
+	phen_trial_btn.pressed.connect(_on_trial_open)
 	phen_del_btn.pressed.connect(_on_phen_deleted)
 	phen_name_edit.text_changed.connect(_on_phen_name_changed)
 	phen_shape_type_pick.item_selected.connect(_on_shape_type_picked)
@@ -3812,6 +3814,10 @@ func _refresh_phen_pick() -> void:
 
 func _on_phen_picked(index: int) -> void:
 	phen_index = index
+	# 批AA 全链路勘误：正在编辑的现象 = 地图现象层的编辑对象（画路线不再画到别的现象上）
+	_map_mphen = index
+	if _map_layer_phen:
+		_refresh_map_layers()
 	_select_phen_entry()
 
 
@@ -4144,6 +4150,133 @@ func _on_phen_name_changed(text: String) -> void:
 	if _form_syncing or e.is_empty():
 		return
 	_ensure_loc_group("phenomena")[str(e.get("id", ""))] = text
+
+
+# —— 批AA：试运行（实例过境与包络强度；0.0.3「天气预报」的机制基底）——
+
+var trial_win: Window = null
+var trial_report: Label = null
+var trial_year_spin: SpinBox = null
+var trial_month_spin: SpinBox = null
+var trial_city_pick: OptionButton = null
+
+
+func _on_trial_open() -> void:
+	if trial_win == null:
+		_build_trial_win()
+	trial_win.popup_centered()
+
+
+func _build_trial_win() -> void:
+	trial_win = Window.new()
+	trial_win.title = UiText.t("试运行（实例过境与包络强度）")
+	trial_win.size = Vector2i(620, 560)
+	trial_win.visible = false  # 仅按钮呼出
+	trial_win.close_requested.connect(func() -> void: trial_win.hide())
+	add_child(trial_win)
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.add_theme_constant_override("separation", 6)
+	trial_win.add_child(box)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 6)
+	var cy_l := Label.new()
+	cy_l.text = UiText.t("城市")
+	top.add_child(cy_l)
+	trial_city_pick = OptionButton.new()
+	trial_city_pick.custom_minimum_size = Vector2(150, 0)
+	for cid in SettingsStore.list_city_ids():
+		trial_city_pick.add_item(cid, 0)
+		trial_city_pick.set_item_metadata(trial_city_pick.item_count - 1, cid)
+		if cid == "myksolonia":
+			trial_city_pick.select(trial_city_pick.item_count - 1)
+	if trial_city_pick.selected < 0 and trial_city_pick.item_count > 0:
+		trial_city_pick.select(0)
+	top.add_child(trial_city_pick)
+	var y_l := Label.new()
+	y_l.text = UiText.t("年")
+	top.add_child(y_l)
+	trial_year_spin = SpinBox.new()
+	trial_year_spin.min_value = 1
+	trial_year_spin.max_value = 100000
+	trial_year_spin.value = 10241
+	top.add_child(trial_year_spin)
+	var m_l := Label.new()
+	m_l.text = UiText.t("月")
+	top.add_child(m_l)
+	trial_month_spin = SpinBox.new()
+	trial_month_spin.min_value = 1
+	trial_month_spin.max_value = 12
+	trial_month_spin.value = 6
+	top.add_child(trial_month_spin)
+	var run_btn := Button.new()
+	run_btn.text = UiText.t("运行")
+	run_btn.pressed.connect(_trial_run)
+	top.add_child(run_btn)
+	box.add_child(top)
+	var hint := Label.new()
+	hint.text = UiText.t("对当前选中的现象试运行：逐日显示覆盖（●）与释放尾（◦）及其包络强度——口径与主程序日场一致")
+	hint.modulate = Color(0.72, 0.78, 0.88)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(hint)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(scroll)
+	trial_report = Label.new()
+	trial_report.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	trial_report.text = ""
+	scroll.add_child(trial_report)
+
+
+## 试运行：以主程序同款装配重建引擎（保存过的数据），跑逐日包络时间线并出报告。
+func _trial_run() -> void:
+	var e := _current_phen()
+	if e.is_empty() or current_world_id.is_empty():
+		_set_status(UiText.t("先选择世界与现象，再试运行"))
+		return
+	var city_id := ""
+	if trial_city_pick != null and trial_city_pick.selected >= 0:
+		city_id = str(trial_city_pick.get_item_metadata(trial_city_pick.selected))
+	if city_id.is_empty():
+		_set_status(UiText.t("先选择城市"))
+		return
+	var cd := SettingsStore.load_climate(city_id)
+	var city_d := SettingsStore.load_city(city_id)
+	var world := SettingsStore.load_world(current_world_id)
+	var frame := SettingsStore.engine_frame(world, cd.months_count())
+	frame["phenomena"] = SettingsStore.load_phenomena(current_world_id).get("phenomena", [])
+	frame["factors"] = SettingsStore.load_phenofactors(current_world_id).get("factors", [])
+	var sa := SettingsStore.load_svg_assets(current_world_id)
+	var amap := {}
+	for a in sa.get("assets", []):
+		if typeof(a) == TYPE_DICTIONARY:
+			amap[str(a.get("id", ""))] = a
+	frame["svg_assets"] = amap
+	var eng := WeatherEngine.new(cd, current_world_id, world, city_d, frame)
+	var pid := str(e.get("id", ""))
+	var tl: Dictionary = eng.phenomenon_month_timeline(
+			int(trial_year_spin.value), int(trial_month_spin.value), pid)
+	var lines := PackedStringArray()
+	if not bool(tl.get("found", false)):
+		lines.append(UiText.t("（未找到该现象——先保存现象页）"))
+	elif int(tl.get("hit_days", 0)) == 0:
+		lines.append(UiText.t("（无命中——检查季窗/纬度带/路线是否画过）"))
+	else:
+		lines.append(UiText.f("命中 %d 天 · 峰值 %.0f%% · 首 %d → 末 %d",
+				[int(tl["hit_days"]), float(tl["peak_env"]) * 100.0,
+				int(tl["first_day"]), int(tl["last_day"])]))
+	for en in tl.get("entries", []):
+		if float(en["env"]) <= 0.003:
+			continue
+		lines.append(UiText.f("d%-2d %s 包络 %d%%",
+				[int(en["day"]),
+				UiText.t("●覆盖") if bool(en["covered"]) else UiText.t("◦释放尾"),
+				int(round(float(en["env"]) * 100.0))]))
+	trial_report.text = "
+".join(lines)
+	if int(tl.get("hit_days", 0)) == 0:
+		_set_status(UiText.t("试运行完成：本月无命中（见试运行窗口的诊断行）"))
 
 
 func _on_phen_created() -> void:
@@ -6676,7 +6809,7 @@ func _refresh_map_layers() -> void:
 			map_phen_pick.add_item(UiText.t("（该世界暂无现象——先到「现象」页创建）"), 0)
 			map_phen_pick.set_item_disabled(0, true)
 		if _map_mphen < 0 or _map_mphen >= arr.size():
-			_map_mphen = 0 if not arr.is_empty() else -1
+			_map_mphen = phen_index if (phen_index >= 0 and phen_index < arr.size()) 					else (0 if not arr.is_empty() else -1)
 		if _map_mphen >= 0:
 			map_phen_pick.select(_map_mphen)
 	else:
@@ -7066,6 +7199,8 @@ func _on_map_obj_add() -> void:
 	var layer := _map_active_layer()
 	match layer:
 		"phen":
+			if phen_index >= 0 and phen_index < _phen_list().size():
+				_map_mphen = phen_index  # 批AA：画在正在编辑的现象上
 			_on_map_route_add()
 			if _map_mroute >= 0:
 				_switch_tool_pen()

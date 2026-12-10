@@ -689,3 +689,33 @@ ui:
   起: start
   锚 %d（◀▶切换）%s: anchor %d (%s)
   起点: start
+  试运行（实例过境与包络强度）: Trial run (instance transits & envelope strength)
+  年: year
+  月: month
+  运行: Run
+  对当前选中的现象试运行：逐日显示覆盖（●）与释放尾（◦）及其包络强度——口径与主程序日场一致: Trial-run the selected phenomenon: per-day coverage (●) and release tail (◦) with envelope strength - same semantics as the main app's day field
+  先选择世界与现象，再试运行: select a world and a phenomenon before trial-running
+  先选择城市: select a city first
+  （未找到该现象——先保存现象页）: (phenomenon not found - save the Phenomena page first)
+  （无命中——检查季窗/纬度带/路线是否画过）: (no hits - check the season window / latitude band / whether a route was drawn)
+  命中 %d 天 · 峰值 %.0f%% · 首 %d → 末 %d: hits %d days · peak %.0f%% · first %d → last %d
+  d%-2d %s 包络 %d%%: d%-2d %s envelope %d%%
+  ●覆盖: ●covered
+  ◦释放尾: ◦release tail
+  试运行完成：本月无命中（见试运行窗口的诊断行）: trial run complete: no hits this month (see the diagnosis line in the trial window)
+  试运行…: Trial run…
+  试运行（实例过境与包络强度）: Trial run (instance transits & envelope strength)
+  年: year
+  月: month
+  运行: Run
+  对当前选中的现象试运行：逐日显示覆盖（●）与释放尾（◦）及其包络强度——口径与主程序日场一致: Trial-run the selected phenomenon: per-day coverage (●) and release tail (◦) with envelope strength - same semantics as the main app's day field
+  先选择世界与现象，再试运行: select a world and a phenomenon before trial-running
+  先选择城市: select a city first
+  （未找到该现象——先保存现象页）: (phenomenon not found - save the Phenomena page first)
+  （无命中——检查季窗/纬度带/路线是否画过）: (no hits - check the season window / latitude band / whether a route was drawn)
+  命中 %d 天 · 峰值 %.0f%% · 首 %d → 末 %d: hits %d days · peak %.0f%% · first %d → last %d
+  d%-2d %s 包络 %d%%: d%-2d %s envelope %d%%
+  ●覆盖: ●covered
+  ◦释放尾: ◦release tail
+  试运行完成：本月无命中（见试运行窗口的诊断行）: trial run complete: no hits this month (see the diagnosis line in the trial window)
+  试运行…: Trial run…

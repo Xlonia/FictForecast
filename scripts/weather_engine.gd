@@ -857,10 +857,117 @@ func _phen_modify_field(year: int, col: int, days: int, pid: String) -> Dictiona
 		rng.seed = hash("%s|%d|%s|%s|modify" % [world_id, col, str(f.get("id", "")), pid])
 		var fr := _factor_rand(rng, str(rand_cfg.get("mode", "normal")),
 				float(rand_cfg.get("strength", 0.3))) * deg
-		for d in days:
-			out["th"][d] += float(power.get("thigh", 0.0)) * fr
-			out["tl"][d] += float(power.get("tlow", 0.0)) * fr
-			out["cloud"][d] += float(power.get("cloud", 0.0)) * fr
+		for d in range(1, days + 1):  # 批Y 勘误：与日场同口径（1 基）
+			out["th"][d - 1] += float(power.get("thigh", 0.0)) * fr
+			out["tl"][d - 1] += float(power.get("tlow", 0.0)) * fr
+			out["cloud"][d - 1] += float(power.get("cloud", 0.0)) * fr
+	return out
+
+
+## 试运行/天气预报共用查询（批AA）：给定年、气候月序与现象 id，逐日返回该现象对
+## 本城（引擎绑定的城市）的覆盖与包络强度。口径与 _phen_day_field 两遍式完全一致：
+## 命中相位（A/D/无限延音）→ 释放尾（延音电平×(1−tr/R)）→ 高斯平滑（phen_smoothing）
+## → 城市×月分担（气候表现-<id>，缺省 1.0）。只读、确定性——0.0.3 起可直接作为
+## 「天气预报」的机制基底（同一 API 回答「某天某现象对某城的影响程度」）。
+func phenomenon_month_timeline(year: int, col: int, phen_id: String) -> Dictionary:
+	var days := 30
+	var found_pi := -1
+	if _cal_valid():
+		for e in CalendarRules.layout(part, year):
+			if int(e.mi) == col:
+				days = int(e.days)
+				break
+	var out := {"entries": [], "hit_days": 0, "peak_env": 0.0,
+			"first_day": -1, "last_day": -1, "found": false}
+	if climate == null:
+		return out
+	for pi in phenomena.size():
+		var ph: Dictionary = phenomena[pi] if typeof(phenomena[pi]) == TYPE_DICTIONARY else {}
+		if str(ph.get("id", "")) == phen_id:
+			found_pi = pi
+			break
+	if found_pi < 0:
+		return out
+	out["found"] = true
+	var phen: Dictionary = phenomena[found_pi]
+	var sens := climate.phen_sensitivity(phen_id, col)
+	var life_n := life_norm(phen.get("life", {}))
+	var s_lvl := clampf(float(life_n["sustain"]) / 256.0, 0.0, 1.0)
+	var y_abs := _year_abs_start(year)
+	var sigma := maxf(0.0, float(city.get("phen_smoothing", 0.0)))
+	var c_lat := float(city.get("lati", 0.0))
+	var c_long := float(city.get("long", 0.0))
+	var insts: Array = _instances_for(year, phen, found_pi)
+	_apply_factors(year, insts)
+	var days_before := 0
+	if _cal_valid():
+		for e in CalendarRules.layout(part, year):
+			if int(e.mi) >= col:
+				break
+			days_before += int(e.days)
+	else:
+		days_before = (col - 1) * 30
+	var cov := PackedByteArray()
+	cov.resize(days)
+	var env_sum := PackedFloat64Array()
+	env_sum.resize(days)
+	for inst_v in insts:
+		var inst: Dictionary = inst_v
+		var cov_i := PackedByteArray()
+		cov_i.resize(days)
+		var fh := -1
+		var lc := -1
+		var life_days := float(inst["life"])
+		for d in range(1, days + 1):  # 批Y 勘误：日序统一 1 基（d∈1..days）——0 基配 [d-1] 会整体偏移一天
+			var abs_d := y_abs + days_before + d - 1
+			var tt := float(abs_d) - float(inst["birth"])
+			if tt < 0.0 or tt > life_days:
+				continue
+			if _instance_covers_city(inst, int(tt) - 1, c_lat, c_long):
+				cov_i[d - 1] = 1
+				cov[d - 1] = 1  # 批AA 勘误：共享覆盖表同步标记（hit_days/covered 读取用）
+				if fh < 0:
+					fh = d
+				lc = d
+		if fh < 0:
+			continue
+		var env_at := func(dd: int) -> float:
+			if dd >= 1 and dd <= days and cov_i[dd - 1] == 1:
+				return adsr_hold(float(dd - fh) * 24.0 + 12.0,
+						float(life_n["attack"]), float(life_n["decay"]), s_lvl)
+			if dd > lc:
+				var tr := float(dd - lc - 1) * 24.0 + 12.0
+				return s_lvl * clampf(1.0 - tr / maxf(0.01, float(life_n["release"])), 0.0, 1.0)
+			return 0.0
+		var ker := int(ceil(sigma * 2.0)) + 1
+		for d in range(1, days + 1):
+			var active := cov_i[d - 1] == 1
+			var in_tail := (not active) and d > lc
+			if not active and not in_tail:
+				continue
+			var w_raw := 0.0
+			var w_sum := 0.0
+			for k2 in range(-ker, ker + 1):
+				var gk := 1.0
+				if sigma > 0.01:
+					gk = exp(-0.5 * float(k2 * k2) / (sigma * sigma))
+				w_sum += gk
+				w_raw += env_at.call(d - k2) * gk
+			if w_sum > 0.0:
+				w_raw /= w_sum
+			if w_raw > 0.003:
+				env_sum[d - 1] += w_raw
+	for d in range(1, days + 1):
+		var env := env_sum[d - 1] * sens
+		var covered := cov[d - 1] == 1
+		out["entries"].append({"day": d, "covered": covered, "env": env})
+		if covered:
+			out["hit_days"] += 1
+			if out["first_day"] < 0:
+				out["first_day"] = d
+			out["last_day"] = d
+		if env > float(out["peak_env"]):
+			out["peak_env"] = env
 	return out
 
 
@@ -896,7 +1003,7 @@ func _phen_day_field(year: int, col: int, days: int, phen_ids: PackedStringArray
 		if not phen_ids.has(mpid):
 			continue  # 未声明的现象不进分担通道（批M：修饰也走现象通道）
 		var mf: Dictionary = _phen_modify_field(year, col, days, mpid)
-		for d in days:
+		for d in range(1, days + 1):
 			mod_total["th"][d - 1] += float(mf["th"][d - 1])
 			mod_total["tl"][d - 1] += float(mf["tl"][d - 1])
 			mod_total["cloud"][d - 1] += float(mf["cloud"][d - 1])
@@ -931,7 +1038,7 @@ func _phen_day_field(year: int, col: int, days: int, phen_ids: PackedStringArray
 				days_before += int(e.days)
 		else:
 			days_before = (col - 1) * 30
-		for d in days:
+		for d in range(1, days + 1):  # 批Y 勘误：日序统一 1 基（原 0 基配 [d-1] 每月末日取上月值）
 			var abs_d := y_abs + days_before + d - 1
 			var t := float(abs_d) - float(inst["birth"])
 			if t < 0.0 or t > life_days:
@@ -954,7 +1061,7 @@ func _phen_day_field(year: int, col: int, days: int, phen_ids: PackedStringArray
 				return s_lvl * clampf(1.0 - tr / maxf(0.01, float(life_n["release"])), 0.0, 1.0)
 			return 0.0
 		# Pass 2：权重累计——覆盖日与释放尾日生效；σ=phen_smoothing 高斯模糊跨日平滑
-		for d in days:
+		for d in range(1, days + 1):
 			var active := cov[d - 1] == 1
 			var in_tail := (not active) and d > last_cov
 			if not active and not in_tail:
@@ -978,7 +1085,7 @@ func _phen_day_field(year: int, col: int, days: int, phen_ids: PackedStringArray
 			out["th"][gi] += float(rules.get("temp_high", 0.0)) * w
 			out["tl"][gi] += float(rules.get("temp_low", 0.0)) * w
 			out["cloud"][gi] += float(rules.get("cloud", 0.0)) * w
-	for d in days:
+	for d in range(1, days + 1):
 		out["th"][d - 1] += float(mod_total["th"][d - 1])
 		out["tl"][d - 1] += float(mod_total["tl"][d - 1])
 		out["cloud"][d - 1] += float(mod_total["cloud"][d - 1])
@@ -1133,7 +1240,7 @@ func _generate_month(year: int, month: int, entry: Dictionary) -> Dictionary:
 	if has_gate:
 		var tau0 := clampf(raint_v / float(days), 0.01, 0.9)
 		var acc := 0.0
-		for d in days:
+		for d in range(1, days + 1):
 			var td := clampf(tau0 * float(phen_field["gate"][d - 1]), 0.01, 0.95)
 			phen_field["gate"][d - 1] = td
 			acc += td
@@ -1174,14 +1281,14 @@ func _generate_month(year: int, month: int, entry: Dictionary) -> Dictionary:
 		for dim in ["th", "tl"]:
 			var hit_sum := 0.0
 			var bg_n := 0
-			for d in days:
+			for d in range(1, days + 1):
 				if absf(float(phen_field[dim][d - 1])) > 0.01:
 					hit_sum += float(phen_field[dim][d - 1])
 				else:
 					bg_n += 1
 			if hit_sum != 0.0 and bg_n > 0:
 				var shift := -comp * hit_sum / float(bg_n)
-				for d in days:
+				for d in range(1, days + 1):
 					if absf(float(phen_field[dim][d - 1])) <= 0.01:
 						phen_field[dim][d - 1] += rng_c.randfn(shift, maxf(0.05, absf(shift) * 0.5))
 
