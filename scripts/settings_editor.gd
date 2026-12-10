@@ -4955,6 +4955,19 @@ func _map_press(mb: InputEventMouseButton) -> void:
 	# 批W：Ctrl+按锚 = 整体移动图形（因子层批复；三空间通用）
 	if (hit.begins_with("snode:") or hit.begins_with("pnode:") or hit.begins_with("fnode:")
 			or hit.begins_with("gseg:")) and Input.is_key_pressed(KEY_CTRL):
+		# 批Y：Ctrl+端点（首/末锚）= 续画；Ctrl+中段锚/线段 = 整体移动
+		if not hit.begins_with("gseg:"):
+			var tt := _geo_target()
+			var ac: Array = _parse_anchors(_geo_d(tt))["anchors"]
+			var ki := -1
+			if hit.begins_with("pnode:"):
+				ki = int(hit.get_slice(":", 2))
+			else:
+				ki = int(hit.get_slice(":", 1))
+			if ki == 0 or ki == ac.size() - 1:
+				_geo_resume_pen(tt, ki)
+				map_view.mouse_default_cursor_shape = Control.CURSOR_DRAG
+				return
 		_begin_geo_shape_drag(hit, mb, rect)
 		map_view.mouse_default_cursor_shape = Control.CURSOR_DRAG
 		map_view.queue_redraw()
@@ -5190,6 +5203,15 @@ func _draw_phen_layer(rect: Rect2, cfg: Dictionary, font: Font) -> void:
 						pos = _ll_px(ll3.x, ll3.y, rect, cfg)
 					map_view.draw_circle(pos, 6.0, MAP_HANDLE)
 					map_view.draw_arc(pos, 6.0, 0, TAU, 20, Color(0, 0, 0, 0.7), 1.5)
+			if sel:
+				# 批Y：起点标记（气候路径从何而起一目了然——首锚即行进起点）
+				var ll0 := _route_norm_to_ll(verts[0], cfg)
+				var pos0 := _ll_px(ll0.x, ll0.y, rect, cfg)
+				map_view.draw_rect(Rect2(pos0 - Vector2(8, 8), Vector2(16, 16)),
+						Color(0.98, 0.95, 0.75), true)
+				map_view.draw_rect(Rect2(pos0 - Vector2(8, 8), Vector2(16, 16)),
+						Color(0, 0, 0, 0.85), false, 1.5)
+				_draw_map_label(font, pos0 + Vector2(11, -16), UiText.t("起"), Color(1, 0.95, 0.6))
 			if selected_phen:
 				var lle := _route_norm_to_ll(verts[verts.size() - 1], cfg)
 				_draw_map_label(font, _ll_px(lle.x, lle.y, rect, cfg) + Vector2(8, -6),
@@ -5592,7 +5614,8 @@ func _geo_float_refresh() -> void:
 		_geo_float_refresh())
 	nav.add_child(prev)
 	var idx_lab := Label.new()
-	idx_lab.text = UiText.f("锚 %d（◀▶切换）", [_geo_sel + 1])
+	var badge := " · " + UiText.t("起点") if (_geo_space(tf) == "route" and _geo_sel == 0) else ""
+	idx_lab.text = UiText.f("锚 %d（◀▶切换）%s", [_geo_sel + 1, badge])
 	idx_lab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	idx_lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	nav.add_child(idx_lab)
@@ -5743,6 +5766,42 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_map_tool = "select"
 			map_view.queue_redraw()
 			_set_status(UiText.t("钢笔已收笔（Esc/Enter）：选择模式拖锚/柄，或再切钢笔续画"))
+
+
+## 续画（批Y 批复）：Esc 后 Ctrl+点击端点即可继续——从末锚直接续；从首锚续则反转
+## 路线（行进方向随之反转——ann 同步翻转并明示警告）。切到钢笔继续落点。
+func _geo_resume_pen(t: Dictionary, k: int) -> void:
+	var parsed: Dictionary = _parse_anchors(_geo_d(t))
+	var anch: Array = parsed["anchors"]
+	var n := anch.size()
+	if n == 0:
+		return
+	if n >= 2 and k == 0:
+		anch.reverse()
+		for a2 in anch:
+			var ho: Vector2 = a2["h_out"]
+			a2["h_out"] = a2["h_in"]
+			a2["h_in"] = ho
+		_geo_set_d(t, _d_from_anchors(anch, bool(parsed["closed"]), _geo_fmt(t)))
+		if str(t.get("kind")) == "phen":
+			# 路线 ann 随锚序翻转：新 ann[i] = 旧 ann[n-2-i]（dur「到下一点」语义保持）
+			var route: Dictionary = t["route"]
+			var ann_v: Variant = route.get("ann")
+			var ann: Array = ann_v if typeof(ann_v) == TYPE_ARRAY else []
+			var n2 := ann.size()
+			if n2 >= 2:
+				var out: Array = []
+				for i in n2:
+					var src: int = n2 - 2 - i if i < n2 - 1 else n2 - 1
+					out.append(ann[src] if 0 <= src and src < n2 else {"dur": 24, "w": 0})
+				route["ann"] = out
+		_refresh_map_layers()
+		_set_status(UiText.t("已从起点端续画：路线反转——行进方向随之反转（ann 已同步）"))
+	map_tool_pick.select(1)
+	_map_tool = "pen"
+	_geo_sel = n - 1
+	_geo_float_refresh()
+	map_view.queue_redraw()
 
 
 ## Ctrl+按锚：整体移动图形（批W 批复「Ctrl 键拖动整个图形」）——三空间通用。
@@ -5939,9 +5998,9 @@ func _draw_geo_overlays() -> void:
 			map_view.draw_line(ap, tip, Color(0.95, 0.85, 0.4, 0.9), 1.2)
 			map_view.draw_circle(tip, 4.0, Color(0.95, 0.85, 0.4))
 		map_view.draw_rect(Rect2(ap - Vector2(5, 5), Vector2(10, 10)), Color(0.98, 0.95, 0.75), false, 2.0)
-	if _map_tool == "pen" and not bool(parsed["closed"]) and _geo_space(t) != "route":
-		# 起点闭合指示（≥3 锚才可闭合）
-		if anch.size() >= 3 and _map_mouse_px.x >= 0:
+	if _map_tool == "pen" and not bool(parsed["closed"]):
+		# 起点闭合指示（仅可闭合空间——运动层不闭合；批Y 勘误：预览线条所有空间都要）
+		if _geo_space(t) != "route" and anch.size() >= 3 and _map_mouse_px.x >= 0:
 			var fp := _geo_val_to_px(anch[0]["pos"], t, rect)
 			var near := fp.distance_to(_map_mouse_px) <= 11.0
 			map_view.draw_arc(fp, 8.0, 0.0, TAU, 24,
@@ -6431,6 +6490,13 @@ func _draw_svg_assets_layer(rect: Rect2, cfg: Dictionary, font: Font) -> void:
 				map_view.draw_circle(pos, 6.0, MAP_HANDLE)
 				map_view.draw_arc(pos, 6.0, 0, TAU, 20, Color(0, 0, 0, 0.7), 1.5)
 			_draw_map_label(font, poly[0] + Vector2(8, -6), "%s(%s)" % [str(a.get("id", "")), space], col)
+			if space == "route" and not poly.is_empty():
+				# 批Y：route 空间资产同样标起点
+				map_view.draw_rect(Rect2(poly[0] - Vector2(8, 8), Vector2(16, 16)),
+						Color(0.98, 0.95, 0.75), true)
+				map_view.draw_rect(Rect2(poly[0] - Vector2(8, 8), Vector2(16, 16)),
+						Color(0, 0, 0, 0.85), false, 1.5)
+				_draw_map_label(font, poly[0] + Vector2(11, -16), UiText.t("起"), Color(1, 0.95, 0.6))
 
 
 func _map_hit_svg_node(pos: Vector2, rect: Rect2) -> String:

@@ -675,7 +675,6 @@ ui:
   px %d → 上缘 %.2f° / 下缘 %.2f°%s: px %d → top %.2f° / bottom %.2f°%s
   锚: Anchor
   锚 %d / %d: anchor %d / %d
-  锚 %d（◀▶切换）: anchor %d (◀▶ to switch)
   删除锚: delete anchor
   城市定位: City placement
   锚浮窗: Anchor popup
@@ -686,3 +685,7 @@ ui:
   线段已移动（两端锚随动；「保存层编辑」落盘）: segment moved (both anchors follow; 'Save layer edits' writes to disk)
   钢笔已收笔（Esc/Enter）：选择模式拖锚/柄，或再切钢笔续画: pen finished (Esc/Enter): drag anchors/handles in Select mode, or switch back to Pen to continue
   运动层不闭合——路线是一去不返的开放路径: movement paths do not close - a route is a one-way open path
+  已从起点端续画：路线反转——行进方向随之反转（ann 已同步）: resumed from the start end: the route reversed - travel direction flips with it (ann synced)
+  起: start
+  锚 %d（◀▶切换）%s: anchor %d (%s)
+  起点: start
